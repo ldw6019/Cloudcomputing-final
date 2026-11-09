@@ -1,0 +1,42 @@
+# 저장소에 올리지 않는 개인 자료 (수업 안내서 등)
+_private/
+
+# 비밀값·자격 증명 (환경변수 이름은 .env.example에만)
+.env
+.env.*
+!.env.example
+*.pem
+*accessKeys*.csv
+*credentials*
+.aws/
+
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+.pytest_cache/
+.coverage
+htmlcov/
+
+# Node
+node_modules/
+
+# 배포 산출물
+.aws-sam/
+cdk.out/
+.terraform/
+*.tfstate
+*.tfstate.*
+*.zip
+
+# 모델 산출물 (크면 S3에 두고 경로·해시만 기록)
+*.tar.gz
+*.joblib
+*.pkl
+
+# OS·에디터
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
