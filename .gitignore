@@ -40,3 +40,7 @@ cdk.out/
 Thumbs.db
 .vscode/
 .idea/
+
+# 수행계획서 빌드 임시 폴더
+docs/plan/.edge-profile/
+docs/plan/plan.html
