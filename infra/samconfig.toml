@@ -1,0 +1,14 @@
+# sam build / sam deploy / sam delete 를 infra 폴더에서 실행할 때 쓰는 기본값
+version = 0.1
+
+[default.global.parameters]
+stack_name = "coldstart-extract"
+region = "ap-northeast-2"
+
+[default.build.parameters]
+cached = true
+
+[default.deploy.parameters]
+capabilities = "CAPABILITY_IAM"
+resolve_s3 = true
+confirm_changeset = true

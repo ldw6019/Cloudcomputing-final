@@ -1,0 +1,155 @@
+AWSTemplateFormatVersion: "2010-09-09"
+Transform: AWS::Serverless-2016-10-31
+Description: 생성형 AI 기반 공지 일정 추출 API (API Gateway + Lambda + DynamoDB + Secrets Manager)
+
+Parameters:
+  ModelId:
+    Type: String
+    Default: claude-opus-5-5
+    Description: 일정 추출에 쓰는 Claude 모델 ID
+  DailyQuota:
+    Type: Number
+    Default: 200
+    Description: API 키 하나가 하루에 부를 수 있는 횟수
+
+Globals:
+  Function:
+    Runtime: python3.14
+    Timeout: 20
+    MemorySize: 256
+
+Resources:
+  # 1. API: 모든 요청에 API 키가 필요하고, 키마다 호출 한도가 있다
+  Api:
+    Type: AWS::Serverless::Api
+    Properties:
+      StageName: prod
+      Auth:
+        ApiKeyRequired: true
+        UsagePlan:
+          CreateUsagePlan: PER_API
+          Quota:
+            Limit: !Ref DailyQuota
+            Period: DAY
+          Throttle:
+            RateLimit: 2
+            BurstLimit: 5
+
+  # 2. AI 실행부
+  ExtractFunction:
+    Type: AWS::Serverless::Function
+    Properties:
+      CodeUri: ../app/
+      Handler: handler.lambda_handler
+      AutoPublishAlias: live  # 배포할 때마다 번호가 붙은 Lambda 버전을 만든다
+      Environment:
+        Variables:
+          TABLE_NAME: !Ref RequestTable
+          MODEL_ID: !Ref ModelId
+          AI_SECRET_NAME: !Ref ClaudeApiKey  # 키가 아니라 비밀값의 ARN
+      Policies:  # 실행 역할: 이 테이블과 이 비밀값만
+        - Statement:
+            - Effect: Allow
+              Action:
+                - dynamodb:PutItem
+                - dynamodb:GetItem
+                - dynamodb:UpdateItem
+              Resource: !GetAtt RequestTable.Arn
+            - Effect: Allow
+              Action: secretsmanager:GetSecretValue
+              Resource: !Ref ClaudeApiKey
+      Events:
+        Extract:
+          Type: Api
+          Properties:
+            RestApiId: !Ref Api
+            Path: /extract
+            Method: post
+        Lookup:
+          Type: Api
+          Properties:
+            RestApiId: !Ref Api
+            Path: /requests/{request_id}
+            Method: get
+
+  # 3. 데이터 저장소: 요청 기록, 7일 뒤 자동 삭제
+  RequestTable:
+    Type: AWS::DynamoDB::Table
+    DeletionPolicy: Delete
+    UpdateReplacePolicy: Delete
+    Properties:
+      TableName: extract_requests
+      BillingMode: PAY_PER_REQUEST
+      AttributeDefinitions:
+        - AttributeName: request_id
+          AttributeType: S
+      KeySchema:
+        - AttributeName: request_id
+          KeyType: HASH
+      TimeToLiveSpecification:
+        AttributeName: expires_at
+        Enabled: true
+
+  # 4. 비밀정보: 빈 비밀값만 만든다. Claude API 키는 배포 후 콘솔에서 직접 넣는다
+  ClaudeApiKey:
+    Type: AWS::SecretsManager::Secret
+    DeletionPolicy: Delete
+    UpdateReplacePolicy: Delete
+    Properties:
+      Description: Claude API 키 (값은 템플릿에 넣지 않는다)
+
+  # 5. 로그: 스택을 지우면 같이 지워지도록 직접 만든다
+  ExtractLogGroup:
+    Type: AWS::Logs::LogGroup
+    DeletionPolicy: Delete
+    UpdateReplacePolicy: Delete
+    Properties:
+      LogGroupName: !Sub /aws/lambda/${ExtractFunction}
+      RetentionInDays: 14
+
+  # 6. 사용자 정의 지표: 요청 로그 한 줄에서 성공 수, 실패 수, 처리 시간을 뽑는다
+  SuccessCountFilter:
+    Type: AWS::Logs::MetricFilter
+    Properties:
+      LogGroupName: !Ref ExtractLogGroup
+      FilterPattern: '{ $.status = "SUCCEEDED" }'
+      MetricTransformations:
+        - MetricNamespace: ColdstartExtract
+          MetricName: success_count
+          MetricValue: "1"
+  ErrorCountFilter:
+    Type: AWS::Logs::MetricFilter
+    Properties:
+      LogGroupName: !Ref ExtractLogGroup
+      FilterPattern: '{ $.status = "FAILED" }'
+      MetricTransformations:
+        - MetricNamespace: ColdstartExtract
+          MetricName: error_count
+          MetricValue: "1"
+  LatencyFilter:
+    Type: AWS::Logs::MetricFilter
+    Properties:
+      LogGroupName: !Ref ExtractLogGroup
+      FilterPattern: "{ $.latency_ms >= 0 }"
+      MetricTransformations:
+        - MetricNamespace: ColdstartExtract
+          MetricName: latency_ms
+          MetricValue: $.latency_ms
+
+Outputs:
+  ApiUrl:
+    Description: Invoke URL (뒤에 /extract 를 붙여 부른다)
+    Value: !Sub https://${Api}.execute-api.${AWS::Region}.amazonaws.com/prod
+  ApiKeyId:
+    Description: API 키 ID (값은 콘솔의 API Gateway > API 키에서 확인)
+    Value: !Ref ApiApiKey
+  SecretArn:
+    Description: Claude API 키를 넣을 비밀값
+    Value: !Ref ClaudeApiKey
+  TableName:
+    Value: !Ref RequestTable
+  FunctionName:
+    Value: !Ref ExtractFunction
+  FunctionVersion:
+    Description: 이번 배포로 만들어진 Lambda 버전
+    Value: !GetAtt ExtractFunction.Version.Version
