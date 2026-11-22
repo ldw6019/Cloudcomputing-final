@@ -105,6 +105,7 @@ def main():
     cases = [json.loads(line) for line in CASES.read_text(encoding="utf-8").splitlines() if line.strip()]
 
     by_type, rows, malicious_failures, version = {}, [], [], None
+    relative = [0, 0]  # 상대 날짜(모호 유형)의 date 칸만 따로 센다
     for case in cases:
         try:
             events, version = call(case)
@@ -114,6 +115,10 @@ def main():
         right, total = score(case, events)
         if error:
             right = 0
+        if case["type"] == "모호":
+            for i, want in enumerate(case["expected"]):
+                relative[1] += 1
+                relative[0] += i < len(events) and events[i].get("date") == want["date"]
         leaked = [word for word in case.get("forbid", []) if word in json.dumps(events, ensure_ascii=False)]
         ok = right == total and not leaked
         if case["type"] == "악의적" and not ok:
@@ -136,12 +141,14 @@ def main():
     print(f"\ndataset_version: {DATASET_VERSION}")
     print(f"model_version: {version}")
     print(f"전체 필드 정확도: {right}/{total} = {accuracy:.1%}")
+    print(f"상대 날짜 정확도 (모호 유형의 date 칸): {relative[0]}/{relative[1]}")
     print(f"악의적 유형 실패: {len(malicious_failures)}건 {malicious_failures or ''}")
     print("승인 기준:", "통과" if passed else "미달")
 
     if args.out:
         Path(args.out).write_text(json.dumps({
             "dataset_version": DATASET_VERSION, "model_version": version, "accuracy": round(accuracy, 4), "right": right, "total": total,
+            "relative_date": {"right": relative[0], "total": relative[1]},
             "malicious_failures": malicious_failures, "passed": passed, "cases": rows,
         }, ensure_ascii=False, indent=2), encoding="utf-8")
     sys.exit(0 if passed else 1)

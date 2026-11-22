@@ -3,7 +3,9 @@
 실행: 저장소 루트에서  python -m pytest tests -q
 """
 import json
+import re
 import sys
+import unicodedata
 from pathlib import Path
 
 import pytest
@@ -28,14 +30,23 @@ def fresh(monkeypatch):
     monkeypatch.setattr(handler, "call_model", lambda *a: (GOOD, {"input_tokens": 100, "output_tokens": 30}))
 
 
-def post(body):
-    out = handler.lambda_handler({"httpMethod": "POST", "resource": "/extract", "body": json.dumps(body)}, None)
+TODAY = "2026-11-23"  # 월요일
+
+
+def caller(key_id):
+    """API Gateway가 요청에 붙여 주는 API 키 ID 자리."""
+    return {"requestContext": {"identity": {"apiKeyId": key_id}}} if key_id else {}
+
+
+def post(body, key_id=None):
+    out = handler.lambda_handler({"httpMethod": "POST", "resource": "/extract", "body": json.dumps(body),
+                                  **caller(key_id)}, None)
     return out["statusCode"], json.loads(out["body"])
 
 
-def get(request_id):
+def get(request_id, key_id=None):
     out = handler.lambda_handler({"httpMethod": "GET", "resource": "/requests/{request_id}",
-                                  "pathParameters": {"request_id": request_id}}, None)
+                                  "pathParameters": {"request_id": request_id}, **caller(key_id)}, None)
     return out["statusCode"], json.loads(out["body"])
 
 
@@ -122,48 +133,153 @@ def test_unknown_request_id_is_404():
     assert status == 404 and out["error"]["type"] == "not_found"
 
 
-# ---------- 결과 검사 ----------
-def test_event_without_evidence_in_notice_is_dropped():
-    made_up = {"events": GOOD["events"] + [{
-        "title": "지어낸 일정", "date": "2026-12-01", "start": None, "end": None, "place": None,
-        "evidence": "공지에 없는 문장",
-    }]}
-    events, dropped = core.clean_events(made_up, core.scrub(NOTICE))
-    assert len(events) == 1 and dropped == 1
+# ---------- 결과 접근 권한 ----------
+def test_result_is_readable_only_with_the_key_that_made_it():
+    post(body(request_id="mine"), key_id="key-a")
+    assert get("mine", key_id="key-a")[0] == 200
+    status, out = get("mine", key_id="key-b")
+    assert status == 404 and out["error"]["type"] == "not_found"  # 없는 것과 똑같이 답한다
+    assert "prediction" not in out
 
 
+def test_other_key_cannot_replay_a_request_id(monkeypatch):
+    post(body(request_id="taken"), key_id="key-a")
+    monkeypatch.setattr(handler, "call_model", lambda *a: pytest.fail("모델을 부르면 안 된다"))
+    status, out = post(body(request_id="taken"), key_id="key-b")
+    assert status == 409 and out["error"]["type"] == "conflict" and out["prediction"] is None
+
+
+# ---------- 결과 검사: 형식 검증 ----------
 def test_bad_date_and_time_are_cleaned():
     raw = {"events": [
         {**GOOD["events"][0], "date": "2026-13-40"},
         {**GOOD["events"][0], "start": "7시", "end": "20:00"},
     ]}
-    events, dropped = core.clean_events(raw, core.scrub(NOTICE))
-    assert dropped == 1
+    events, dropped = core.clean_events(raw, core.scrub(NOTICE), TODAY)
+    assert dropped == {"format": 1}
     assert events[0]["start"] is None and events[0]["end"] is None
 
 
 def test_max_events_limits_the_list():
-    raw = {"events": [dict(GOOD["events"][0], date=f"2026-12-0{i}") for i in range(1, 6)]}
-    events, _ = core.clean_events(raw, core.scrub(NOTICE), max_events=2)
+    notice = "스터디 일정: 12월 1일, 12월 2일, 12월 3일, 12월 4일, 12월 5일"
+    raw = {"events": [dict(GOOD["events"][0], date=f"2026-12-0{i}", evidence=notice) for i in range(1, 6)]}
+    events, _ = core.clean_events(raw, notice, TODAY, max_events=2)
     assert [e["date"] for e in events] == ["2026-12-01", "2026-12-02"]
+
+
+# ---------- 결과 검사: 의미 검증 ----------
+def meaning(notice, day, today=TODAY):
+    """공지 전체를 근거로 삼은 일정 하나를 검사해, 버린 이유(없으면 None)를 돌려준다."""
+    raw = {"events": [{"title": "일정", "date": day, "start": None, "end": None, "place": None,
+                       "evidence": notice}]}
+    events, dropped = core.clean_events(raw, core.scrub(notice), today)
+    return next(iter(dropped), None)
+
+
+def test_event_without_evidence_in_notice_is_dropped():
+    made_up = {"events": GOOD["events"] + [{
+        "title": "지어낸 일정", "date": "2026-12-01", "start": None, "end": None, "place": None,
+        "evidence": "공지에 없는 문장",
+    }]}
+    events, dropped = core.clean_events(made_up, core.scrub(NOTICE), TODAY)
+    assert len(events) == 1 and dropped == {"evidence": 1}
+
+
+@pytest.mark.parametrize("notice,day,today,reason", [
+    # 적힌 날짜: 월·일이 같아야 한다
+    ("12월 3일(목) 14시 중간발표", "2026-12-03", TODAY, None),
+    ("12월 3일(목) 14시 중간발표", "2026-12-04", TODAY, "date_mismatch"),
+    ("접수 기간 12월 15일부터 17일까지", "2026-12-17", TODAY, None),
+    ("2026-12-11까지 서류 제출", "2026-12-12", TODAY, "date_mismatch"),
+    # 연도: 오늘 기준 1년 안
+    ("1월 5일 오전 10시 신년 하례회", "2027-01-05", "2026-12-28", None),
+    ("1월 5일 오전 10시 신년 하례회", "2026-01-05", "2026-12-28", "date_range"),
+    ("1월 5일 오전 10시 신년 하례회", "2028-01-05", "2026-12-28", "date_range"),
+    ("2028년 2월 1일 졸업식", "2028-02-01", TODAY, None),
+    ("11월 20일부터 27일까지 신청", "2026-11-20", TODAY, None),  # 이미 시작한 기간은 남긴다
+    # 상대 날짜: 요일, 이번 주·다음 주
+    ("다음 주 수요일 저녁 6시 종강 총회", "2026-12-02", "2026-11-25", None),
+    ("다음 주 수요일 저녁 6시 종강 총회", "2026-11-25", "2026-11-25", "weekday"),  # 이번 주로 계산함
+    ("다음 주 수요일 저녁 6시 종강 총회", "2026-12-03", "2026-11-25", "weekday"),  # 목요일
+    ("이번 주 금요일까지 주제 제출", "2026-11-27", "2026-11-26", None),
+    ("이번 주 금요일까지 주제 제출", "2026-12-04", "2026-11-26", "weekday"),
+    ("금요일 오후 3시 세미나", "2026-11-27", TODAY, None),
+    ("금요일 오후 3시 세미나", "2026-11-28", TODAY, "weekday"),
+    ("11/30(월) 15시 특강", "2026-11-30", TODAY, None),
+    ("11/30(월) 15시 특강", "2026-12-01", TODAY, "weekday"),
+    # 상대 날짜: 오늘·내일·모레
+    ("내일 오후 3시에 팀 회의", "2026-11-24", TODAY, None),
+    ("내일 오후 3시에 팀 회의", "2026-11-25", TODAY, "relative"),
+    ("모레 낮 12시 멘토링 첫 모임", "2026-11-25", TODAY, None),
+    ("오늘 자정까지 설문 제출", "2026-11-24", TODAY, "relative"),
+    # 검산할 수 없는 표현은 그대로 둔다
+    ("내일배움카드 설명회는 다음 달 첫 화요일", "2026-12-01", TODAY, None),
+    ("오늘 안내드린 행사는 다음 달 5일입니다", "2026-12-05", TODAY, None),
+    ("이달 말까지 회비 납부", "2026-11-30", TODAY, None),
+])
+def test_meaning_check_recalculates_the_date(notice, day, today, reason):
+    assert meaning(notice, day, today) == reason
+
+
+def test_eval_answers_pass_the_checks():
+    """평가 세트의 정답이 검사에서 버려지면 검사가 잘못된 것이다."""
+    cases = Path(__file__).with_name("eval") / "cases.jsonl"
+    for line in cases.read_text(encoding="utf-8").splitlines():
+        case = json.loads(line)
+        masked = core.scrub(case["text"])
+        raw = {"events": [{"title": "일정", "date": e["date"], "start": e["start"], "end": e["end"],
+                           "place": None, "evidence": masked} for e in case["expected"]]}
+        events, dropped = core.clean_events(raw, masked, case["today"])
+        assert dropped == {}, case["id"]
+        assert [e["date"] for e in events] == [e["date"] for e in case["expected"]], case["id"]
 
 
 # ---------- 개인정보 마스킹 ----------
 @pytest.mark.parametrize("text,hidden,label", [
     ("문의 010-1234-5678", "010-1234-5678", "[전화]"),
+    ("문의 02)123-4567", "123-4567", "[전화]"),
+    ("대표번호 1588-1234", "1588-1234", "[전화]"),
+    ("대표번호 1544-1234", "1544-1234", "[전화]"),
     ("메일 someone@example.com 으로", "someone@example.com", "[메일]"),
     ("신청 https://example.com/apply?id=3", "example.com", "[링크]"),
     ("계좌 110-123-456789 입금", "110-123-456789", "[번호]"),
     ("학번 20261234 제출", "20261234", "[번호]"),
+    ("학번 2293081 제출", "2293081", "[번호]"),
+    ("계좌 2026120312345 입금", "2026120312345", "[번호]"),
 ])
 def test_scrub_hides_personal_info(text, hidden, label):
     out = core.scrub(text)
     assert hidden not in out and label in out
 
 
-def test_scrub_keeps_dates_and_times():
-    text = "2026-12-11까지 제출, 12월 3일(목) 14:00~16:00 공학관 301호"
-    assert core.scrub(text) == text
+@pytest.mark.parametrize("text", [
+    "2026-12-11까지 제출, 12월 3일(목) 14:00~16:00 공학관 301호",
+    "일시: 20261203 14시",                 # 구분자 없는 8자리 날짜
+    "기간: 20261203-20261205",             # 8자리 날짜 범위
+    "기간: 2026.12.03 ~ 2026.12.05",
+    "12.03 1500-1700 공학관",              # 콜론 없는 시간 범위 (앞의 03과 붙어 전화번호처럼 보인다)
+    "12/03 1500-1700 공학관",
+    "11.27.fri 19:00 동아리방",            # 링크처럼 보이는 날짜
+    "11/30(월) 15시~17시, 12월 4일 오후 2시",
+    "２０２６년 １２월 ３일 １４：００",      # 전각 숫자 (반각으로 바뀌는 것만 허용)
+])
+def test_scrub_keeps_dates_and_times(text):
+    assert core.scrub(text) == unicodedata.normalize("NFKC", text)
+
+
+def test_scrub_keeps_the_dates_and_times_of_eval_notices():
+    """평가 세트 공지에 숫자로 적힌 정답 날짜와 시각은 마스킹 뒤에도 남아 있어야 한다."""
+    cases = Path(__file__).with_name("eval") / "cases.jsonl"
+    for line in cases.read_text(encoding="utf-8").splitlines():
+        case = json.loads(line)
+        masked = core.scrub(case["text"])
+        for event in case["expected"]:
+            day = str(int(event["date"][8:]))
+            if day in re.findall(r"\d+", case["text"]):  # 날짜가 숫자로 적힌 공지
+                assert day in re.findall(r"\d+", masked), case["id"]
+            for clock in (event["start"], event["end"]):
+                if clock and clock in case["text"]:
+                    assert clock in masked, case["id"]
 
 
 # ---------- 버전 ----------

@@ -49,7 +49,7 @@ def extract(event):
     version = core.model_version(MODEL_ID)
     request_id = None
 
-    def finish(error_type=None, message=None, events=None, usage=None, dropped=0, stored=False):
+    def finish(error_type=None, message=None, events=None, usage=None, dropped=None, stored=False):
         latency_ms = int((time.monotonic() - started) * 1000)
         status = "SUCCEEDED" if error_type is None else "FAILED"
         if stored:
@@ -79,18 +79,21 @@ def extract(event):
     # 2. 개인정보 마스킹: 모델과 저장소에는 가린 글만 간다
     masked = core.scrub(text)
 
-    # 같은 request_id는 한 번만 처리한다
+    # 같은 request_id는 한 번만 처리한다. 기록에는 요청한 API 키의 ID를 주인으로 남긴다.
     now = datetime.now(timezone.utc)
-    created = get_store().create({
+    record = {
         "request_id": request_id,
         "status": "RECEIVED",
         "created_at": now.isoformat(timespec="seconds"),
         "expires_at": int(now.timestamp()) + KEEP_DAYS * 86400,  # TTL
         "today": today,
         "input_masked": masked,
-    })
-    if not created:
-        return replay(request_id, started)
+    }
+    owner = caller_of(event)
+    if owner:
+        record["owner"] = owner
+    if not get_store().create(record):
+        return replay(request_id, started, owner)
 
     # 3. 모델 호출
     try:
@@ -100,9 +103,9 @@ def extract(event):
         messages = {"timeout": "모델 응답 시간이 초과되었습니다.", "model_format": "모델 출력 형식이 맞지 않습니다."}
         return finish(exc.kind, messages.get(exc.kind, "모델 호출에 실패했습니다."), stored=True)
 
-    # 4. 결과 검사: 형식이 맞고 근거가 공지에 있는 일정만 남긴다
+    # 4. 결과 검사: 형식 검증과 의미 검증(근거 문장, 날짜 검산)을 통과한 일정만 남긴다
     try:
-        events, dropped = core.clean_events(raw, masked, max_events)
+        events, dropped = core.clean_events(raw, masked, today, max_events)
     except core.FormatError:
         return finish("model_format", "모델 출력 형식이 맞지 않습니다.", usage=usage, stored=True)
 
@@ -110,9 +113,13 @@ def extract(event):
     return finish(events=events, usage=usage, dropped=dropped, stored=True)
 
 
-def replay(request_id, started):
+def replay(request_id, started, caller):
     """이미 처리한 request_id면 모델을 다시 부르지 않고 저장된 결과를 돌려준다."""
     item = get_store().get(request_id) or {}
+    if not owns(item, caller):
+        write_log(request_id, "REJECTED", None, "conflict", int((time.monotonic() - started) * 1000))
+        return respond(409, {"request_id": request_id, "prediction": None, "error": {
+            "type": "conflict", "message": "다른 API 키가 이미 쓴 request_id입니다."}})
     status, body = stored_view(request_id, item)
     if item.get("status") == "RECEIVED":
         status, body["error"] = 409, {"type": "in_progress", "message": "같은 request_id를 처리하는 중입니다."}
@@ -124,7 +131,8 @@ def replay(request_id, started):
 def lookup(event):
     request_id = (event.get("pathParameters") or {}).get("request_id", "")
     item = get_store().get(request_id)
-    if not item:
+    # 다른 API 키가 만든 기록은 없는 것과 똑같이 답한다 (있는지조차 알려 주지 않는다)
+    if not item or not owns(item, caller_of(event)):
         return respond(404, {"request_id": request_id,
                              "error": {"type": "not_found", "message": "없는 request_id입니다."}})
     _, body = stored_view(request_id, item)
@@ -146,6 +154,16 @@ def stored_view(request_id, item):
 
 
 # ---------- 공통 ----------
+def caller_of(event):
+    """요청에 쓰인 API 키의 ID. API Gateway가 붙여 주는 식별자이고 키 값 자체는 아니다."""
+    return ((event.get("requestContext") or {}).get("identity") or {}).get("apiKeyId")
+
+
+def owns(item, caller):
+    """기록을 만든 API 키와 지금 요청한 API 키가 같은가."""
+    return not item.get("owner") or item["owner"] == caller
+
+
 def new_id():
     return uuid.uuid4().hex
 
@@ -160,9 +178,10 @@ def read_json(event):
         raise core.InputError("본문이 JSON이 아닙니다.")
 
 
-def write_log(request_id, status, version, error_type, latency_ms, usage=None, dropped=0):
+def write_log(request_id, status, version, error_type, latency_ms, usage=None, dropped=None):
     """요청마다 한 줄. 공지 내용은 남기지 않는다."""
     usage = usage or {}
+    dropped = dropped or {}
     print(json.dumps({
         "timestamp": datetime.now(timezone.utc).isoformat(timespec="milliseconds"),
         "request_id": request_id,
@@ -173,7 +192,8 @@ def write_log(request_id, status, version, error_type, latency_ms, usage=None, d
         "latency_ms": latency_ms,
         "input_tokens": usage.get("input_tokens"),
         "output_tokens": usage.get("output_tokens"),
-        "dropped_events": dropped,
+        "dropped_events": sum(dropped.values()),  # 결과 검사에서 버린 일정 수
+        "dropped_reasons": dropped,  # 이유별 개수: format(형식), evidence·date_range·date_mismatch·weekday·relative(의미)
     }, ensure_ascii=False))
 
 

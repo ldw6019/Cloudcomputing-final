@@ -1,12 +1,12 @@
 """공지 → 일정 추출의 순수 로직.
 
-입력 검증, 개인정보 마스킹, 모델에 보낼 글 만들기, 모델 결과 검사를 한다.
+입력 검증, 개인정보 마스킹, 모델에 보낼 글 만들기, 모델 결과 검사(형식 검증과 의미 검증)를 한다.
 AWS나 모델 API를 부르지 않으므로 로컬에서 그대로 시험할 수 있다.
 """
 import hashlib
 import re
 import unicodedata
-from datetime import date
+from datetime import date, timedelta
 from pathlib import Path
 
 PROMPT_VERSION = "extract-v1"
@@ -95,15 +95,57 @@ _DASHED_NUMBER = re.compile(r"\d+(?:-\d+){1,4}", _A)
 _LONG_NUMBER = re.compile(r"(?<!\d)\d{7,}(?!\d)", _A)
 _SPACES = re.compile(r"[ \t]+")
 
+# 번호 규칙이 지우면 안 되는 날짜·시각 표기. 가리기 전에 빼 두었다가 끝나고 되돌린다.
+_DAY = r"(?:19|20)\d{2}[-./]?\d{2}[-./]?\d{2}"
+_KEEP_DATE = re.compile(rf"(?<![\d-]){_DAY}(?:\s?[-~]\s?{_DAY})?(?!\d|-\d)", _A)  # 20261203, 2026.12.03, 20261203-20261205
+_KEEP_TIME = re.compile(r"(?<![\d-])(\d{4})-(\d{4})(?![\d-])", _A)  # 1500-1700
+_ONE_DAY = re.compile(_DAY, _A)
+_HHMM = re.compile(r"^([01]\d|2[0-3])[0-5]\d$")
+_NUMERIC_DOTS = re.compile(r"^[\d.]+\.[a-z]+$", re.IGNORECASE)  # 11.27.fri 같은 표기는 링크가 아니다
+_PRIVATE_USE = re.compile(r"[-]")
+
+
+def _is_schedule_date(match):
+    """8자리 숫자가 실제 달력 날짜일 때만 날짜로 본다 (학번·계좌번호와 구분)."""
+    for part in _ONE_DAY.findall(match.group()):
+        digits = re.sub(r"\D", "", part)
+        if not _is_date(f"{digits[:4]}-{digits[4:6]}-{digits[6:]}"):
+            return False
+    return True
+
+
+def _is_schedule_time(match):
+    """1500-1700처럼 앞뒤가 모두 시각이고 뒤가 더 늦을 때만 시간 범위로 본다 (1588-1234는 전화)."""
+    start, end = match.groups()
+    return bool(_HHMM.match(start) and _HHMM.match(end) and start < end)
+
 
 def scrub(text):
-    """전화번호·메일·링크·긴 번호(계좌, 학번)를 가린다. 일정 추출에는 필요 없는 정보다."""
+    """전화번호·메일·링크·긴 번호(계좌, 학번)를 가린다. 날짜와 시각 표기는 남긴다."""
     out = unicodedata.normalize("NFKC", text)  # 전각 숫자·문자도 같게 본다
+    out = _PRIVATE_USE.sub("", out)  # 아래에서 자리표시로 쓰는 문자
+
+    kept = []
+
+    def keep(check):
+        def replace(match):
+            if not check(match):
+                return match.group()
+            kept.append(match.group())
+            return chr(0xE000 + len(kept) - 1)
+        return replace
+
+    out = _KEEP_DATE.sub(keep(_is_schedule_date), out)
+    out = _KEEP_TIME.sub(keep(_is_schedule_time), out)
+
     for pattern, label in _SCRUB_RULES:
-        out = pattern.sub(label, out)
-    # 하이픈으로 이은 번호 중 숫자가 9자리 이상이면 계좌번호로 본다 (날짜 2026-11-10은 8자리라 남는다)
+        out = pattern.sub(lambda m, label=label: m.group() if _NUMERIC_DOTS.match(m.group()) else label, out)
+    # 하이픈으로 이은 번호 중 숫자가 9자리 이상이면 계좌번호로 본다
     out = _DASHED_NUMBER.sub(lambda m: "[번호]" if sum(c.isdigit() for c in m.group()) >= 9 else m.group(), out)
     out = _LONG_NUMBER.sub("[번호]", out)
+
+    for index, token in enumerate(kept):
+        out = out.replace(chr(0xE000 + index), token)
     return _SPACES.sub(" ", out).strip()
 
 
@@ -150,46 +192,123 @@ def _squash(value, limit=None):
     return out[:limit] if limit else out
 
 
-def clean_events(raw, masked_text, max_events=MAX_EVENTS):
-    """모델 출력에서 형식이 맞고 근거가 공지 안에 있는 일정만 남긴다.
+def clean_events(raw, masked_text, today, max_events=MAX_EVENTS):
+    """모델 출력을 두 단계로 검사해 통과한 일정만 남긴다.
 
-    돌려주는 값: (일정 목록, 버린 개수)
+    형식 검증: 값의 모양이 약속과 같은가 (check_format)
+    의미 검증: 값이 공지 내용, 오늘 날짜와 맞는가 (check_meaning)
+
+    돌려주는 값: (일정 목록, {버린 이유: 개수})
     """
     if not isinstance(raw, dict) or not isinstance(raw.get("events"), list):
         raise FormatError("events 목록이 없습니다.")
 
     source = _squash(masked_text)
+    base = date.fromisoformat(today)
     events = []
-    dropped = 0
+    dropped = {}
     for item in raw["events"]:
-        if not isinstance(item, dict):
-            dropped += 1
+        event = check_format(item)
+        reason = "format" if event is None else check_meaning(event, source, base)
+        if reason:
+            dropped[reason] = dropped.get(reason, 0) + 1
             continue
-        title = _squash(item.get("title"), 30)
-        day = item.get("date")
-        evidence = _squash(item.get("evidence"))
-        valid = (
-            title
-            and not _LINK.search(title)
-            and isinstance(day, str) and _DATE.match(day) and _is_date(day)
-            and evidence and evidence in source  # 근거 문장이 공지에 그대로 있어야 한다
-        )
-        if not valid:
-            dropped += 1
-            continue
-        start = item.get("start") if isinstance(item.get("start"), str) and _TIME.match(item["start"]) else None
-        end = item.get("end") if isinstance(item.get("end"), str) and _TIME.match(item["end"]) else None
-        if not start or (end and end <= start):
-            end = None
-        place = _squash(item.get("place"), 30)
-        events.append({
-            "title": title,
-            "date": day,
-            "start": start,
-            "end": end,
-            "place": place if place and not _LINK.search(place) else None,
-            "evidence": evidence[:120],
-        })
+        event["evidence"] = event["evidence"][:120]
+        events.append(event)
 
     events.sort(key=lambda e: e["date"] + (e["start"] or ""))
     return events[:max_events], dropped
+
+
+def check_format(item):
+    """형식 검증. 통과하면 정리한 일정, 아니면 None.
+
+    제목과 근거가 있고 date가 실제 달력 날짜여야 한다. 시각·장소는 모양이 틀리면 null로 바꾼다.
+    """
+    if not isinstance(item, dict):
+        return None
+    title = _squash(item.get("title"), 30)
+    day = item.get("date")
+    evidence = _squash(item.get("evidence"))
+    if not title or _LINK.search(title) or not evidence:
+        return None
+    if not (isinstance(day, str) and _DATE.match(day) and _is_date(day)):
+        return None
+    start = item.get("start") if isinstance(item.get("start"), str) and _TIME.match(item["start"]) else None
+    end = item.get("end") if isinstance(item.get("end"), str) and _TIME.match(item["end"]) else None
+    if not start or (end and end <= start):
+        end = None
+    place = _squash(item.get("place"), 30)
+    return {
+        "title": title,
+        "date": day,
+        "start": start,
+        "end": end,
+        "place": place if place and not _LINK.search(place) else None,
+        "evidence": evidence,
+    }
+
+
+_FULL_DATE = re.compile(r"(?<!\d)((?:19|20)\d{2})[-./]?(\d{2})[-./]?(\d{2})(?!\d)", _A)
+_YEAR = re.compile(r"(?<!\d)((?:19|20)\d{2})(?!\d)", _A)
+_MONTH = re.compile(r"(?<!\d)(\d{1,2})\s*월(?!요일)", _A)
+_DAY_OF_MONTH = re.compile(r"(?<!\d)(\d{1,2})\s*일", _A)
+_WEEKDAY = re.compile(r"([월화수목금토일])요일|\(([월화수목금토일])\)")
+_THIS_WEEK = re.compile(r"이번\s*주(?!제)")
+_NEXT_WEEK = re.compile(r"(?<!다)다음\s*주(?!제)")
+_OFFSET_WORDS = [(re.compile(r"오늘(?!날)|금일"), 0), (re.compile(r"(?<!안)내일(?!배움|채움)|명일"), 1),
+                 (re.compile(r"모레"), 2)]
+_WEEKDAYS = "월화수목금토일"
+PAST_SLACK_DAYS = 31    # 이미 시작한 행사는 남기되, 연도를 한 해 앞으로 잘못 잡은 것은 걸러낸다
+FUTURE_LIMIT_DAYS = 366
+
+
+def check_meaning(event, source, base):
+    """의미 검증. 문제가 없으면 None, 있으면 버린 이유.
+
+    모델이 계산한 날짜를 코드로 다시 계산해 본다 (검산). 코드로 계산할 수 있는 표현만 본다.
+    evidence        근거 문장이 공지에 그대로 없다
+    date_range      오늘보다 한 달 넘게 앞이거나 1년 넘게 뒤다 (연도를 잘못 잡음)
+    date_mismatch   근거에 "12월 3일"처럼 날짜가 적혀 있는데 월·일이 다르다
+    weekday         근거의 요일, "이번 주"·"다음 주"와 날짜가 맞지 않는다
+    relative        근거의 "오늘"·"내일"·"모레"와 날짜가 맞지 않는다
+    """
+    evidence = event["evidence"]
+    day = date.fromisoformat(event["date"])
+    if evidence not in source:
+        return "evidence"
+
+    # 연도: 근거에 그 연도가 적혀 있지 않으면 오늘 기준 1년 안이어야 한다
+    gap = (day - base).days
+    written_years = {int(y) for y in _YEAR.findall(evidence)}
+    if gap < -PAST_SLACK_DAYS or (gap > FUTURE_LIMIT_DAYS and day.year not in written_years):
+        return "date_range"
+
+    # 적힌 날짜: 월·일이 근거에 적힌 것과 같아야 한다
+    months = {int(m) for m in _MONTH.findall(evidence)}
+    days = {int(d) for d in _DAY_OF_MONTH.findall(evidence)}
+    written = {(int(m), int(d)) for _, m, d in _FULL_DATE.findall(evidence)}
+    if written or (months and days):
+        if (day.month, day.day) in written or (day.month in months and day.day in days):
+            return None
+        return "date_mismatch"
+
+    # 상대 날짜 1: 요일이 하나만 적혀 있으면 그 요일이어야 하고, 이번 주·다음 주도 맞아야 한다
+    weekdays = {a or b for a, b in _WEEKDAY.findall(evidence)}
+    if len(weekdays) == 1:
+        if _WEEKDAYS[day.weekday()] not in weekdays:
+            return "weekday"
+        monday = base - timedelta(days=base.weekday())
+        weeks = (day - monday).days // 7  # 0이면 오늘이 든 주(월~일), 1이면 그다음 주
+        if _NEXT_WEEK.search(evidence):
+            return None if weeks == 1 else "weekday"
+        if _THIS_WEEK.search(evidence):
+            return None if weeks == 0 else "weekday"
+        return None
+
+    # 상대 날짜 2: 날짜도 요일도 없이 "내일"·"모레"만 있으면 오늘에서 센 날이어야 한다
+    if not weekdays and not days:
+        offsets = {offset for pattern, offset in _OFFSET_WORDS if pattern.search(evidence)}
+        if len(offsets) == 1 and gap != offsets.pop():
+            return "relative"
+    return None

@@ -20,6 +20,8 @@
 | 저장 결과 재확인 | `GET /requests/{request_id}` 응답, DynamoDB 항목 | TODO |
 | 잘못된 입력 | 빈 공지 → 400 | TODO |
 | 인증 | 키 없는 호출 → 403 | TODO |
+| 결과 접근 범위 | 다른 API 키로 `GET /requests/{request_id}` → 404 | TODO |
+| 결과 검사 | 로그의 `dropped_reasons` (형식·의미 검증에서 버린 이유) | TODO |
 | 외부 서비스 실패 | Claude 키를 넣기 전 호출 → 502, 로그의 `error_type` | TODO |
 | 공지 속 지시문 | 지시를 따르지 않은 응답 | TODO |
 | 로그 | `request_id`로 찾은 로그 한 줄 | TODO |
