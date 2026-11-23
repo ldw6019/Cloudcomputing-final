@@ -1,14 +1,13 @@
-"""Claude API 호출.
+"""Amazon Bedrock 호출 (Converse API).
 
-API 키는 코드나 환경변수에 두지 않는다. 배포 환경에서는 Secrets Manager에서 읽고
-(환경변수 AI_SECRET_NAME에는 비밀값의 이름만 있다), 로컬에서는 SDK가
-ANTHROPIC_API_KEY를 읽는다.
+API 키가 없다. Lambda 실행 역할의 bedrock:InvokeModel 권한으로 부른다.
+출력 형식은 "도구 하나를 반드시 쓰게" 해서 맞춘다: 도구의 입력 스키마가 곧 우리가 받을 JSON이다.
 """
 import json
-import os
 
-TIMEOUT_SECONDS = 15.0  # Lambda 제한(20초)보다 짧게 잡아 504로 답할 시간을 남긴다
-MAX_TOKENS = 16000
+TIMEOUT_SECONDS = 15  # Lambda 제한(20초)보다 짧게 잡아 504로 답할 시간을 남긴다
+MAX_TOKENS = 1500
+TOOL_NAME = "save_events"
 
 _client = None
 
@@ -22,67 +21,67 @@ class ModelError(Exception):
         self.detail = detail
 
 
-def _read_api_key():
-    name = os.environ.get("AI_SECRET_NAME")
-    if not name:
-        return None  # 로컬 실행: SDK가 ANTHROPIC_API_KEY를 읽는다
-    import boto3
-
-    value = boto3.client("secretsmanager").get_secret_value(SecretId=name)["SecretString"].strip()
-    if value.startswith("{"):  # {"ANTHROPIC_API_KEY": "..."} 형태로 넣은 경우
-        value = json.loads(value).get("ANTHROPIC_API_KEY", "")
-    if not value:
-        raise ValueError("비밀값이 비어 있습니다.")
-    return value
-
-
 def _get_client():
     global _client
     if _client is None:
-        import anthropic
+        import boto3
+        from botocore.config import Config
 
-        api_key = _read_api_key()
-        options = {"timeout": TIMEOUT_SECONDS, "max_retries": 0}
-        _client = anthropic.Anthropic(api_key=api_key, **options) if api_key else anthropic.Anthropic(**options)
+        _client = boto3.client("bedrock-runtime", config=Config(
+            connect_timeout=3, read_timeout=TIMEOUT_SECONDS, retries={"total_max_attempts": 1}))
     return _client
 
 
 def call_model(system, user, model_id, schema):
     """프롬프트를 보내고 (JSON으로 읽은 결과, 토큰 사용량)을 돌려준다."""
-    import anthropic
+    from botocore.exceptions import BotoCoreError, ClientError, ConnectTimeoutError, ReadTimeoutError
 
     try:
-        client = _get_client()
-    except Exception as exc:  # 비밀값을 못 읽었을 때
-        raise ModelError("model_error", f"secret:{type(exc).__name__}") from exc
-
-    try:
-        response = client.messages.create(
-            model=model_id,
-            max_tokens=MAX_TOKENS,
-            system=system,
-            messages=[{"role": "user", "content": user}],
-            output_config={
-                "effort": "low",  # 짧은 추출 작업이라 낮게 둔다
-                "format": {"type": "json_schema", "schema": schema},
+        response = _get_client().converse(
+            modelId=model_id,
+            system=[{"text": system}],
+            messages=[{"role": "user", "content": [{"text": user}]}],
+            inferenceConfig={"maxTokens": MAX_TOKENS, "temperature": 0},
+            toolConfig={
+                "tools": [{"toolSpec": {
+                    "name": TOOL_NAME,
+                    "description": "공지에서 뽑은 일정을 기록한다. 일정이 없으면 events를 빈 배열로 준다.",
+                    "inputSchema": {"json": schema},
+                }}],
+                "toolChoice": {"tool": {"name": TOOL_NAME}},
             },
         )
-    except anthropic.APITimeoutError as exc:
-        raise ModelError("timeout", "api_timeout") from exc
-    except anthropic.APIConnectionError as exc:
-        raise ModelError("model_error", "connection") from exc
-    except anthropic.RateLimitError as exc:
-        raise ModelError("model_error", "rate_limit") from exc
-    except anthropic.APIStatusError as exc:
-        raise ModelError("model_error", f"status_{exc.status_code}") from exc
+    except (ReadTimeoutError, ConnectTimeoutError) as exc:
+        raise ModelError("timeout", type(exc).__name__) from exc
+    except ClientError as exc:  # 권한 없음, 호출 한도 초과, 없는 모델 ID 등
+        code = exc.response.get("Error", {}).get("Code", "unknown")
+        raise ModelError("timeout" if code == "ModelTimeoutException" else "model_error", code) from exc
+    except BotoCoreError as exc:  # 연결 실패, 자격 증명 없음 등
+        raise ModelError("model_error", type(exc).__name__) from exc
 
-    usage = {"input_tokens": response.usage.input_tokens, "output_tokens": response.usage.output_tokens}
-    if response.stop_reason != "end_turn":  # refusal, max_tokens 등
-        kind = "model_format" if response.stop_reason == "max_tokens" else "model_error"
-        raise ModelError(kind, f"stop_{response.stop_reason}")
+    return read_response(response)
 
-    text = next((block.text for block in response.content if block.type == "text"), None)
+
+def read_response(response):
+    """Converse 응답에서 (일정 JSON, 토큰 사용량)을 꺼낸다."""
+    used = response.get("usage") or {}
+    usage = {"input_tokens": used.get("inputTokens"), "output_tokens": used.get("outputTokens")}
+
+    stop = response.get("stopReason")
+    if stop == "max_tokens":  # 출력이 중간에 잘림
+        raise ModelError("model_format", "stop_max_tokens")
+    if stop not in ("tool_use", "end_turn"):  # content_filtered 등
+        raise ModelError("model_error", f"stop_{stop}")
+
+    blocks = ((response.get("output") or {}).get("message") or {}).get("content") or []
+    for block in blocks:
+        data = (block.get("toolUse") or {}).get("input")
+        if isinstance(data, dict):
+            return data, usage
+
+    # 도구를 쓰지 않고 글로 답한 경우: 글 안의 JSON을 읽어 본다
+    text = "".join(block.get("text", "") for block in blocks)
     try:
-        return json.loads(text), usage
-    except (TypeError, ValueError) as exc:
+        return json.loads(text[text.find("{"):text.rfind("}") + 1]), usage
+    except ValueError as exc:
         raise ModelError("model_format", "not_json") from exc

@@ -14,7 +14,7 @@ import core
 import llm
 from store import DynamoStore
 
-MODEL_ID = os.environ.get("MODEL_ID", "claude-opus-5-5")
+MODEL_ID = os.environ.get("MODEL_ID", "apac.amazon.nova-lite-v1:0")
 KEEP_DAYS = 7
 
 FUNCTION_VERSION = None  # 요청을 처리한 Lambda 버전 (로그에 남긴다)
@@ -49,7 +49,7 @@ def extract(event):
     version = core.model_version(MODEL_ID)
     request_id = None
 
-    def finish(error_type=None, message=None, events=None, usage=None, dropped=None, stored=False):
+    def finish(error_type=None, message=None, events=None, usage=None, dropped=None, stored=False, detail=None):
         latency_ms = int((time.monotonic() - started) * 1000)
         status = "SUCCEEDED" if error_type is None else "FAILED"
         if stored:
@@ -59,7 +59,7 @@ def extract(event):
             else:
                 fields["result"] = json.dumps(events, ensure_ascii=False)
             get_store().finish(request_id, fields)
-        write_log(request_id, status, version, error_type, latency_ms, usage, dropped)
+        write_log(request_id, status, version, error_type, latency_ms, usage, dropped, detail)
         return respond(STATUS_BY_ERROR.get(error_type, 502) if error_type else 200, {
             "request_id": request_id,
             "prediction": None if error_type else {"events": events},
@@ -101,7 +101,7 @@ def extract(event):
                                 MODEL_ID, core.OUTPUT_SCHEMA)
     except llm.ModelError as exc:
         messages = {"timeout": "모델 응답 시간이 초과되었습니다.", "model_format": "모델 출력 형식이 맞지 않습니다."}
-        return finish(exc.kind, messages.get(exc.kind, "모델 호출에 실패했습니다."), stored=True)
+        return finish(exc.kind, messages.get(exc.kind, "모델 호출에 실패했습니다."), stored=True, detail=exc.detail)
 
     # 4. 결과 검사: 형식 검증과 의미 검증(근거 문장, 날짜 검산)을 통과한 일정만 남긴다
     try:
@@ -178,7 +178,7 @@ def read_json(event):
         raise core.InputError("본문이 JSON이 아닙니다.")
 
 
-def write_log(request_id, status, version, error_type, latency_ms, usage=None, dropped=None):
+def write_log(request_id, status, version, error_type, latency_ms, usage=None, dropped=None, detail=None):
     """요청마다 한 줄. 공지 내용은 남기지 않는다."""
     usage = usage or {}
     dropped = dropped or {}
@@ -189,6 +189,7 @@ def write_log(request_id, status, version, error_type, latency_ms, usage=None, d
         "model_version": version,
         "function_version": FUNCTION_VERSION,
         "error_type": error_type,
+        "error_detail": detail,  # 모델 호출이 실패한 까닭 (예: AccessDeniedException). 응답에는 넣지 않는다
         "latency_ms": latency_ms,
         "input_tokens": usage.get("input_tokens"),
         "output_tokens": usage.get("output_tokens"),

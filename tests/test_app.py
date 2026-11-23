@@ -1,4 +1,4 @@
-"""로컬 시험. AWS와 Claude API를 부르지 않는다 (저장소는 메모리, 모델은 가짜).
+"""로컬 시험. AWS를 부르지 않는다 (저장소는 메모리, 모델은 가짜).
 
 실행: 저장소 루트에서  python -m pytest tests -q
 """
@@ -120,6 +120,17 @@ def test_model_failure_is_recorded(monkeypatch, kind, expected):
     status, out = post(body(request_id="fail"))
     assert status == expected and out["error"]["type"] == kind
     assert get("fail")[1]["status"] == "FAILED"
+
+
+def test_model_failure_reason_goes_to_the_log_only(monkeypatch, capsys):
+    def fail(*a):
+        raise llm.ModelError("model_error", "AccessDeniedException")
+
+    monkeypatch.setattr(handler, "call_model", fail)
+    status, out = post(body())
+    line = json.loads(capsys.readouterr().out.strip().splitlines()[-1])
+    assert status == 502 and line["error_detail"] == "AccessDeniedException"
+    assert "AccessDenied" not in json.dumps(out)
 
 
 def test_wrong_shape_from_model_is_502(monkeypatch):
@@ -282,7 +293,98 @@ def test_scrub_keeps_the_dates_and_times_of_eval_notices():
                     assert clock in masked, case["id"]
 
 
+# ---------- 모델 호출 (Bedrock Converse) ----------
+def converse_reply(content, stop="tool_use"):
+    return {"output": {"message": {"role": "assistant", "content": content}}, "stopReason": stop,
+            "usage": {"inputTokens": 500, "outputTokens": 80, "totalTokens": 580},
+            "metrics": {"latencyMs": 900}}
+
+
+def test_reply_through_the_tool_is_read():
+    reply = converse_reply([{"text": "<thinking>일정 하나</thinking>"},
+                            {"toolUse": {"toolUseId": "t1", "name": llm.TOOL_NAME, "input": GOOD}}])
+    data, usage = llm.read_response(reply)
+    assert data == GOOD and usage == {"input_tokens": 500, "output_tokens": 80}
+
+
+def test_reply_written_as_text_is_still_read():
+    text = "\n".join(["```json", json.dumps(GOOD, ensure_ascii=False), "```"])
+    assert llm.read_response(converse_reply([{"text": text}], stop="end_turn"))[0] == GOOD
+
+
+@pytest.mark.parametrize("content,stop,kind", [
+    ([{"text": "일정을 찾지 못했습니다."}], "end_turn", "model_format"),
+    ([], "max_tokens", "model_format"),
+    ([], "content_filtered", "model_error"),
+])
+def test_unusable_reply_is_an_error(content, stop, kind):
+    with pytest.raises(llm.ModelError) as error:
+        llm.read_response(converse_reply(content, stop))
+    assert error.value.kind == kind
+
+
+def test_event_without_optional_fields_passes_the_format_check():
+    """Nova는 공지에 없는 시각·장소를 아예 빼고 보낸다."""
+    event = core.check_format({"title": "회비 입금 마감", "date": "2026-11-27", "evidence": "11월 27일까지"})
+    assert event["start"] is None and event["end"] is None and event["place"] is None
+    assert core.check_format({"title": "회의", "date": "2026-11-27", "place": "null", "evidence": "x"})["place"] is None
+
+
+def bedrock_client():
+    boto3 = pytest.importorskip("boto3")
+    return boto3.client("bedrock-runtime", region_name="ap-northeast-2",
+                        aws_access_key_id="test", aws_secret_access_key="test")
+
+
+def test_request_to_bedrock_has_the_right_shape(monkeypatch):
+    """botocore가 가진 Converse 정의로 요청과 응답 모양을 확인한다. 실제 호출은 없다."""
+    from botocore.stub import ANY, Stubber
+
+    client = bedrock_client()
+    monkeypatch.setattr(llm, "_client", client)
+    reply = converse_reply([{"toolUse": {"toolUseId": "t1", "name": llm.TOOL_NAME, "input": GOOD}}])
+    with Stubber(client) as stub:
+        stub.add_response("converse", reply, {
+            "modelId": "apac.amazon.nova-lite-v1:0", "system": [{"text": "규칙"}],
+            "messages": [{"role": "user", "content": [{"text": "공지"}]}],
+            "inferenceConfig": ANY,
+            "toolConfig": {"tools": [{"toolSpec": {"name": llm.TOOL_NAME, "description": ANY,
+                                                   "inputSchema": {"json": core.OUTPUT_SCHEMA}}}],
+                           "toolChoice": {"tool": {"name": llm.TOOL_NAME}}},
+        })
+        data, usage = llm.call_model("규칙", "공지", "apac.amazon.nova-lite-v1:0", core.OUTPUT_SCHEMA)
+    assert data == GOOD and usage["input_tokens"] == 500
+
+
+@pytest.mark.parametrize("code,kind", [("AccessDeniedException", "model_error"), ("ThrottlingException", "model_error"),
+                                       ("ValidationException", "model_error"), ("ModelTimeoutException", "timeout")])
+def test_bedrock_error_becomes_model_error(monkeypatch, code, kind):
+    from botocore.stub import Stubber
+
+    client = bedrock_client()
+    monkeypatch.setattr(llm, "_client", client)
+    with Stubber(client) as stub:
+        stub.add_client_error("converse", service_error_code=code)
+        with pytest.raises(llm.ModelError) as error:
+            llm.call_model("규칙", "공지", "apac.amazon.nova-lite-v1:0", core.OUTPUT_SCHEMA)
+    assert error.value.kind == kind and error.value.detail == code
+
+
+def test_bedrock_timeout_becomes_timeout(monkeypatch):
+    from botocore.exceptions import ReadTimeoutError
+
+    class Slow:
+        def converse(self, **kwargs):
+            raise ReadTimeoutError(endpoint_url="https://bedrock-runtime")
+
+    pytest.importorskip("boto3")
+    monkeypatch.setattr(llm, "_client", Slow())
+    with pytest.raises(llm.ModelError) as error:
+        llm.call_model("규칙", "공지", "apac.amazon.nova-lite-v1:0", core.OUTPUT_SCHEMA)
+    assert error.value.kind == "timeout"
+
+
 # ---------- 버전 ----------
 def test_model_version_has_prompt_hash_and_model_id():
-    version, digest, model_id = core.model_version("some-model").split(":")
-    assert version == "extract-v1" and len(digest) == 12 and model_id == "some-model"
+    version, digest, model_id = core.model_version("apac.amazon.nova-lite-v1:0").split(":", 2)
+    assert version == "extract-v1" and len(digest) == 12 and model_id == "apac.amazon.nova-lite-v1:0"

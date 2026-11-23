@@ -5,9 +5,9 @@
 ## 버전 규칙
 | 대상 | 표기 | 예시 |
 |---|---|---|
-| 응답의 `model_version` | `프롬프트 버전:프롬프트 sha256 앞 12자리:모델 ID` | `extract-v1:0a1b2c3d4e5f:claude-opus-5-5` |
+| 응답의 `model_version` | `프롬프트 버전:프롬프트 sha256 앞 12자리:모델 ID` | `extract-v1:0a1b2c3d4e5f:apac.amazon.nova-lite-v1:0` |
 | 프롬프트 | `app/prompts/extract-vN.txt` | `extract-v1.txt` |
-| 모델 | Claude 모델 ID (`infra/template.yaml`의 `ModelId`) | `claude-opus-5-5` |
+| 모델 | Bedrock 추론 프로필 ID (`infra/template.yaml`의 `ModelId`) | `apac.amazon.nova-lite-v1:0` (Amazon Nova Lite) |
 
 버전을 올리는 기준: 프롬프트 문장을 바꾸면 새 파일(`extract-v2.txt`)을 만들고 `app/core.py`의 `PROMPT_VERSION`을 올린다. 해시가 함께 바뀌므로 응답과 로그에서 어느 프롬프트로 처리했는지 알 수 있다.
 
@@ -33,6 +33,6 @@
 ## 버전별 기록
 | 버전 | 날짜 | 바뀐 것 | 평가 세트 | 품질 결과 |
 |---|---|---|---|---|
-| extract-v1 | 2026-11-22 | 처음 | `eval-v1` (20건) | TODO: 실제 모델로 평가한 뒤 적는다 |
+| extract-v1 | 2026-11-23 | 처음. 배포 전에 Nova Lite에 맞춰 문장을 한 번 고쳤다(없는 값은 넣지 않는다, 결과는 도구로 낸다) | `eval-v1` (20건) | TODO: 실제 모델로 평가한 뒤 적는다 |
 
 평가 세트(`tests/eval/cases.jsonl`)를 바꾸면 `run_eval.py`의 `DATASET_VERSION`을 올린다.

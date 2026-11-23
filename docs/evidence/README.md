@@ -22,12 +22,12 @@
 | 인증 | 키 없는 호출 → 403 | TODO |
 | 결과 접근 범위 | 다른 API 키로 `GET /requests/{request_id}` → 404 | TODO |
 | 결과 검사 | 로그의 `dropped_reasons` (형식·의미 검증에서 버린 이유) | TODO |
-| 외부 서비스 실패 | Claude 키를 넣기 전 호출 → 502, 로그의 `error_type` | TODO |
+| 외부 서비스 실패 | 없는 모델 ID로 배포한 뒤 호출 → 502, 로그의 `error_type`과 `error_detail` | TODO |
 | 공지 속 지시문 | 지시를 따르지 않은 응답 | TODO |
 | 로그 | `request_id`로 찾은 로그 한 줄 | TODO |
 | 지표 | `success_count`, `error_count`, `latency_ms` 그래프 | TODO |
 | 권한 | Lambda 실행 역할의 정책, 팀원 IAM 사용자 권한 | TODO |
-| 비용 | Billing 화면, Claude Console 사용량 | TODO |
+| 비용 | Billing 화면 (Bedrock 포함) | TODO |
 | 배포 | `sam deploy` 출력, Lambda 버전 | TODO |
 | 재현 | 삭제 후 다시 배포한 출력 | TODO |
 | 자원 정리 | `sam delete` 출력, 삭제 뒤 콘솔 | TODO |

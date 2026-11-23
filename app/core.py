@@ -150,6 +150,8 @@ def scrub(text):
 
 
 # ---------- 3. 모델에 보낼 글 ----------
+# Nova는 JSON 스키마의 일부(type, properties, required)만 받으므로 그 범위로만 쓴다.
+# 스키마는 모양을 안내할 뿐이고, 실제 확인은 아래 4번(형식 검증)이 한다.
 OUTPUT_SCHEMA = {
     "type": "object",
     "properties": {
@@ -158,20 +160,18 @@ OUTPUT_SCHEMA = {
             "items": {
                 "type": "object",
                 "properties": {
-                    "title": {"type": "string"},
-                    "date": {"type": "string"},
-                    "start": {"anyOf": [{"type": "string"}, {"type": "null"}]},
-                    "end": {"anyOf": [{"type": "string"}, {"type": "null"}]},
-                    "place": {"anyOf": [{"type": "string"}, {"type": "null"}]},
-                    "evidence": {"type": "string"},
+                    "title": {"type": "string", "description": "무엇을 하는지 15자 안팎"},
+                    "date": {"type": "string", "description": "YYYY-MM-DD"},
+                    "start": {"type": "string", "description": "시작 시각 HH:MM. 공지에 없으면 넣지 않는다"},
+                    "end": {"type": "string", "description": "끝 시각 HH:MM. 공지에 없으면 넣지 않는다"},
+                    "place": {"type": "string", "description": "공지에 적힌 장소. 없으면 넣지 않는다"},
+                    "evidence": {"type": "string", "description": "근거가 된 구절을 공지에서 글자 그대로"},
                 },
-                "required": ["title", "date", "start", "end", "place", "evidence"],
-                "additionalProperties": False,
+                "required": ["title", "date", "evidence"],
             },
         }
     },
     "required": ["events"],
-    "additionalProperties": False,
 }
 
 
@@ -239,6 +239,8 @@ def check_format(item):
     if not start or (end and end <= start):
         end = None
     place = _squash(item.get("place"), 30)
+    if place.lower() in ("null", "none", "없음"):  # "없다"를 글자로 적어 보낸 경우
+        place = ""
     return {
         "title": title,
         "date": day,

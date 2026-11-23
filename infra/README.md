@@ -6,26 +6,28 @@
 | 자원 | 설정 |
 |---|---|
 | API Gateway (REST) | 스테이지 `prod`, 모든 요청에 API 키 필요, 사용량 계획(초당 2회, 하루 200회) |
-| Lambda | Python 3.14, 256MB, 20초, 코드 `../app/` |
+| Lambda | Python 3.14, 256MB, 20초, 코드 `../app/`. 실행 역할은 테이블 하나와 Bedrock 추론 프로필 하나만 쓸 수 있다 |
 | DynamoDB | `extract_requests`, 요청당 과금, TTL 속성 `expires_at` |
-| Secrets Manager | 빈 비밀값 (Claude API 키는 배포 후 콘솔에서 넣는다) |
 | CloudWatch Logs | Lambda 로그 그룹, 14일 보관 |
 
 | 로그 지표 필터 3개 | `success_count`, `error_count`, `latency_ms` (네임스페이스 `ColdstartExtract`) |
 
-파라미터: `ModelId`(기본 `claude-opus-5-5`), `DailyQuota`(기본 200).
+파라미터: `ModelId`(기본 `apac.amazon.nova-lite-v1:0`), `DailyQuota`(기본 200).
 
-외부 의존성: Lambda가 AWS 밖의 Claude API를 부른다. 15초 안에 답이 없으면 504, 호출이 실패하면 502로 답한다.
+외부 의존성: Lambda가 Amazon Bedrock(Converse API)을 부른다. 15초 안에 답이 없으면 504, 호출이 실패하면 502로 답한다. 추가로 설치하는 패키지는 없다(boto3는 Lambda 런타임에 있다).
 배포할 때마다 번호가 붙은 Lambda 버전이 만들어지고(`live` 별칭), 그 번호가 요청 로그의 `function_version`에 남는다.
 
 ## 배포 순서
 1. `cd infra`
 2. `sam build`
 3. `sam deploy` (기본값은 `samconfig.toml`: 스택 `coldstart-extract`, 리전 `ap-northeast-2`)
-4. 출력의 `SecretArn` 비밀값에 Claude API 키를 넣는다
-5. 출력의 `ApiUrl`로 호출해 본다
+4. 출력의 `ApiUrl`로 호출해 본다 (API 키 값은 콘솔 API Gateway의 "API 키"에서 본다)
 
-모델을 바꿀 때: `sam deploy --parameter-overrides ModelId=claude-haiku-5-5`
+배포 전에 콘솔의 Bedrock 플레이그라운드에서 Amazon Nova Lite를 한 번 불러, 계정에서 모델을 쓸 수 있는지 확인한다.
+
+외부 서비스 실패를 일부러 만들 때: `sam deploy --parameter-overrides ModelId=apac.amazon.nova-lite-v9:9`처럼 없는 모델 ID로 배포하고 호출하면 502가 나온다. 확인한 뒤 `sam deploy --parameter-overrides ModelId=apac.amazon.nova-lite-v1:0`으로 되돌린다.
+
+다른 모델로 바꿀 때는 `ModelId`와 함께 템플릿의 `foundation-model/...` 줄도 바꾼다.
 
 ## 배포 기록 (버전 연결용)
 배포할 때마다 한 줄 적는다. 코드(Git 커밋), 배포(Lambda 버전), 모델(`model_version`), 평가 세트 버전이 이 표에서 이어진다.

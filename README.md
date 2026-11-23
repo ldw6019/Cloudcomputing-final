@@ -33,15 +33,15 @@
 
 ![시스템 구성도](docs/architecture.png)
 
-요청 흐름: 사용자 → API Gateway(API 키) → Lambda(검증·개인정보 제거) → Claude API(일정 추출) → Lambda(형식 검증·의미 검증) → DynamoDB(기록) → 응답. 로그는 CloudWatch.
+요청 흐름: 사용자 → API Gateway(API 키) → Lambda(검증·개인정보 제거) → Bedrock Nova Lite(일정 추출) → Lambda(형식 검증·의미 검증) → DynamoDB(기록) → 응답. 로그는 CloudWatch.
 배포 경로: C (Lambda + 생성형 AI API). 선택 이유는 수행계획서 7절.
-위 그림은 계획서 제출 시점 구성이라 모델이 Bedrock으로 그려져 있다. 14주차에 실제 구성으로 고친다.
+그림의 점선 상자는 Lambda 실행 역할이 닿을 수 있는 범위(IAM 경계)다. S3는 확장 기능이라 아직 만들지 않았다.
 
 ## 범위
 
 | | 내용 |
 |---|---|
-| 필수 | 일정 추출 API(Claude 모델 1개), API 키 인증, DynamoDB 기록·재조회, CloudWatch 로그와 지표(성공 수·실패 수·처리 시간), 평가 세트와 승인 기준, 템플릿 하나로 배포·삭제 |
+| 필수 | 일정 추출 API(Bedrock 모델 1개), API 키 인증, DynamoDB 기록·재조회, CloudWatch 로그와 지표(성공 수·실패 수·처리 시간), 평가 세트와 승인 기준, 템플릿 하나로 배포·삭제 |
 | 확장 | .ics 파일 S3 저장·다운로드 링크, 알람, 다른 모델과 비교, 간단한 웹 페이지 |
 
 ## 폴더
@@ -50,7 +50,7 @@
 app/      Lambda 코드
   handler.py   진입점: 경로 나누기, 기록, 로그, 응답
   core.py      입력 검증, 개인정보 마스킹, 결과 검사(형식 검증·의미 검증), 버전
-  llm.py       Claude API 호출, 키 읽기
+  llm.py       Bedrock 호출 (Converse API)
   store.py     DynamoDB 저장소 (시험용 메모리 저장소 포함)
   prompts/     프롬프트 (extract-v1.txt)
 model/    프롬프트 버전 규칙과 품질 기록
@@ -63,10 +63,11 @@ docs/     수행계획서, API 명세, 운영(IAM·로그·비용·정리), 증�
 
 ### 준비
 - Python 3.14, AWS CLI(자격 증명 설정), AWS SAM CLI
-- 로컬 시험용: `pip install pytest`
-- 환경변수: 이름과 형식은 [.env.example](.env.example)에 있다. Lambda의 값은 템플릿이 넣고, 비밀값(Claude API 키, API Gateway 키)은 파일에 쓰지 않는다.
+- 로컬 시험용: `pip install pytest boto3` (boto3가 없으면 Bedrock 요청 모양을 보는 시험 6건은 건너뛴다)
+- Bedrock: 콘솔의 Bedrock 플레이그라운드에서 Amazon Nova Lite를 한 번 불러, 계정에서 모델을 쓸 수 있는지 먼저 확인한다
+- 환경변수: 이름과 형식은 [.env.example](.env.example)에 있다. Lambda의 값은 템플릿이 넣는다. 모델 호출에는 키가 없고(IAM 권한), API Gateway 키는 파일에 쓰지 않는다.
 
-### 로컬 시험 (AWS와 Claude API를 부르지 않는다)
+### 로컬 시험 (AWS를 부르지 않는다)
 ```
 python -m pytest tests -q
 python tests/eval/run_eval.py --fake
@@ -78,10 +79,7 @@ cd infra
 sam build
 sam deploy
 ```
-배포가 끝나면 출력에 `ApiUrl`, `ApiKeyId`, `SecretArn`이 나온다.
-
-1. Claude API 키 넣기: 콘솔 Secrets Manager에서 `SecretArn`의 비밀값을 열고, 값을 일반 텍스트로 넣는다. 키는 코드, 템플릿, Git에 쓰지 않는다.
-2. API 키 확인: 콘솔 API Gateway의 "API 키"에서 값을 본다.
+배포가 끝나면 출력에 `ApiUrl`, `ApiKeyId`가 나온다. API 키 값은 콘솔 API Gateway의 "API 키"에서 본다. 모델 호출에는 따로 넣을 키가 없다.
 
 ### 호출 (PowerShell)
 ```powershell
@@ -119,8 +117,9 @@ sam delete
 | 주차 | 한 일 | 바뀐 것과 이유 |
 |---|---|---|
 | 12 | 주제·구조 확정, 수행계획서 | |
-| 13 | 기초 뼈대 구현: Lambda 코드, 프롬프트 `extract-v1`, SAM 템플릿, 로컬 시험, 평가 세트 20건 | 아래 "구조 변경 기록" 1번 |
+| 13 | 기초 뼈대 구현: Lambda 코드, 프롬프트 `extract-v1`, SAM 템플릿, 로컬 시험, 평가 세트 20건 | |
 | 13 | 수행계획서 피드백 반영 | 아래 "수행계획서 피드백 반영" |
+| 13 | 모델 호출을 계획서의 Bedrock Nova Lite로 되돌림 | 아래 "구조 변경 기록" 1번 |
 
 ### 수행계획서 피드백 반영
 
@@ -130,27 +129,29 @@ sam delete
 | 상대 날짜를 실제 날짜로 바꾼 결과를 검증하는 방법 | 요청마다 코드가 날짜를 다시 계산해 맞지 않으면 버린다(요일, "이번 주"·"다음 주", "오늘"·"내일"·"모레", 연도). 평가에서는 상대 날짜 정확도를 따로 센다 ([model/README.md](model/README.md)) | 로컬 시험 통과. 실제 모델의 정확도는 TODO |
 | AI 응답의 형식 검증과 의미 검증을 구분할 것 | 결과 검사를 `check_format`(값의 모양)과 `check_meaning`(공지 내용·오늘 날짜와 맞는가)으로 나누고, 버린 이유를 로그에 따로 남긴다 ([API 명세](docs/api-spec.md) "결과 검사") | 로컬 시험 통과 |
 | API 키의 호출 제한과 사용자별 결과 접근 권한의 차이 | 호출 제한은 API Gateway 사용량 계획이, 결과 접근 범위는 Lambda 코드가 맡는다. 기록에 요청한 키의 ID를 남기고, 그 키로만 다시 조회되게 했다 ([API 명세](docs/api-spec.md) "인증") | 로컬 시험 통과. 배포 후 키 2개로 확인은 TODO |
-| Bedrock을 쓰기 어려울 때 Ollama를 실제 서비스에 연결하는 방법 | 아래 "모델을 바꿔야 할 때"에 연결 방법을 적었다. 구현하지는 않았다 | 설계만 있음 |
+| Bedrock을 쓰기 어려울 때 Ollama를 실제 서비스에 연결하는 방법 | 모델은 계획서대로 Bedrock을 쓴다. Bedrock을 쓸 수 없게 될 때의 연결 방법을 아래 "모델을 바꿔야 할 때"에 적었다. 구현하지는 않았다 | 설계만 있음 |
 
 ### 구조 변경 기록
 
-**1. 모델 호출을 Bedrock Nova Lite에서 Claude API로 변경 (13주차)**
+**1. 모델 호출: Claude API로 바꿨다가 계획서의 Bedrock Nova Lite로 되돌림 (13주차)**
 
 | | 내용 |
 |---|---|
-| 이유 | TODO: 팀이 확정해 적는다. (초안) 응답 형식을 JSON 스키마로 강제하는 구조화 출력을 쓰기 위해서다 |
-| 영향 | API 키라는 비밀값이 생겨 Secrets Manager와 그 비밀값을 읽는 권한이 추가됐다. 모델 비용이 AWS 청구서가 아니라 Claude Console에 따로 잡힌다. 공지 글이 AWS 밖의 API로 나가므로 개인정보를 가린 글만 보낸다. 요청 경로, 저장, 로그 구조는 계획서 그대로다 |
-| 대안 | Bedrock Nova Lite(계획서 원안). 키가 필요 없고 권한을 IAM만으로 관리한다. Claude API를 쓸 수 없게 되면 이 안으로 돌아간다 |
+| 한 일 | 13주차에 뼈대를 만들면서 모델 호출을 Claude API로 바꿨고, 같은 주에 계획서대로 Bedrock Nova Lite로 되돌렸다. 배포 전이라 Claude API로 운영한 적은 없다 |
+| 바꿨던 이유 | 이 서비스의 품질은 "다음 주 목요일 저녁 7시" 같은 한국어 표현을 해석하는 능력에 달려 있다. Nova Lite가 한국어 자연어를 충분히 해석할지 우려가 있었다. 두 모델을 비교해 측정한 것은 아니었다 |
+| 되돌린 이유 | 계획서에서 정한 구성이고 12주차 실습과 같은 모델이다. API 키가 없어 권한을 IAM만으로 관리하고, 공지 글과 모델 비용이 AWS 밖으로 나가지 않는다. 한국어 해석에 대한 우려는 추측으로 정하지 않고 평가 세트로 측정해 판단한다 |
+| 영향 | Secrets Manager와 비밀값 읽기 권한이 빠지고 `bedrock:InvokeModel` 권한이 들어갔다. 출력 형식을 맞추는 방법이 도구 호출(tool use)로 바뀌었다. 요청 경로, 저장, 로그, API 계약은 그대로다 |
+| 대안 | 평가에서 승인 기준(필드 정확도 90%)을 넘지 못하면 먼저 프롬프트를 고친다(`extract-v2`). 그래도 안 되면 아래 표의 Claude API로 바꾼다 |
 
 ### 모델을 바꿔야 할 때
 
-모델을 부르는 코드는 `app/llm.py`의 `call_model` 함수 하나다. 받는 것(프롬프트, 공지 글, 모델 이름, 출력 스키마)과 돌려주는 것(일정 JSON, 토큰 수), 실패를 알리는 방식(`timeout`, `model_error`, `model_format`)만 같으면 나머지 코드와 API 계약은 그대로다. 아래 두 대체안은 구현하지 않았고, 필요해지면 이 함수만 바꾼다.
+모델을 부르는 코드는 `app/llm.py`의 `call_model` 함수 하나다. 받는 것(프롬프트, 공지 글, 모델 이름, 출력 스키마)과 돌려주는 것(일정 JSON, 토큰 수), 실패를 알리는 방식(`timeout`, `model_error`, `model_format`)만 같으면 나머지 코드와 API 계약은 그대로다. 아래 두 대체안은 지금 코드에 없고, 필요해지면 이 함수만 바꾼다.
 
 | 모델 | 어디서 도는가 | 바꿀 것 |
 |---|---|---|
-| Claude API (지금) | AWS 밖. Lambda가 HTTPS로 호출 | |
-| Bedrock Nova Lite (1순위 대체안) | AWS 안. Lambda가 Bedrock Converse API 호출 | `call_model` 내용, Lambda 실행 역할에 `bedrock:InvokeModel` 추가, Secrets Manager 비밀값 삭제 |
-| Ollama (Bedrock도 쓸 수 없을 때) | Lambda 안에서는 돌릴 수 없다(모델 파일이 크고 응답이 느리다). EC2 한 대에 Ollama를 띄우고 Lambda가 그 서버의 HTTP API(`/api/chat`, 포트 11434)를 호출한다 | `call_model` 내용, EC2와 보안 그룹(Lambda에서 오는 11434 포트만 허용), Lambda를 같은 VPC에 연결, DynamoDB용 VPC 엔드포인트, 템플릿에 EC2 추가 |
+| Bedrock Nova Lite (지금) | AWS 안. Lambda가 Bedrock Converse API 호출 | |
+| Claude API (품질이 기준에 못 미칠 때) | AWS 밖. Lambda가 HTTPS로 호출 | `call_model` 내용, API 키를 둘 Secrets Manager 비밀값과 그 읽기 권한 추가, `bedrock:InvokeModel` 삭제. 공지 글이 AWS 밖으로 나가게 된다 |
+| Ollama (Bedrock을 쓸 수 없을 때) | Lambda 안에서는 돌릴 수 없다(모델 파일이 크고 응답이 느리다). EC2 한 대에 Ollama를 띄우고 Lambda가 그 서버의 HTTP API(`/api/chat`, 포트 11434)를 호출한다 | `call_model` 내용, EC2와 보안 그룹(Lambda에서 오는 11434 포트만 허용), Lambda를 같은 VPC에 연결, DynamoDB용 VPC 엔드포인트, 템플릿에 EC2 추가 |
 
 Ollama 안은 EC2가 켜져 있는 동안 요금이 나오고 응답이 느려 Lambda 제한 시간(20초)을 늘려야 할 수 있다. 그래서 마지막 대체안으로 둔다.
 
@@ -159,7 +160,9 @@ Ollama 안은 EC2가 켜져 있는 동안 요금이 나오고 응답이 느려 L
 TODO: 실제로 돌려 본 뒤 채운다. 지금 알고 있는 한계는 아래와 같다.
 - 공지에 적힌 이름은 가리지 못한다. 그래서 기록을 7일 뒤 삭제한다.
 - 평가 세트가 20건으로 작다.
-- 모델이 AWS 밖의 API라서 그쪽 장애나 지연이 그대로 502/504로 나타난다.
+- Nova Lite가 한국어 날짜 표현을 얼마나 정확히 해석하는지는 아직 측정하지 않았다.
+- 모델 호출이 실패하거나 늦으면 그대로 502/504로 답한다. 다시 시도하지 않는다.
+- 추론 프로필을 쓰므로 공지 글이 서울이 아닌 아시아·태평양 리전에서 처리될 수 있다.
 - 여러 날 이어지는 행사는 첫날만 추출한다.
 - API 키는 사람을 확인하지 못한다. 키 하나를 같이 쓰는 사람끼리는 서로의 결과를 볼 수 있다.
 - 날짜 검산은 코드로 계산할 수 있는 표현(적힌 날짜, 요일, "이번 주"·"다음 주", "내일"·"모레")만 본다. 공지 자체에 날짜가 틀리게 적혀 있으면 잡지 못한다.

@@ -28,7 +28,7 @@ API 키는 사람을 확인하는 수단이 아니다. 키 하나를 여러 사�
 |---|---|
 | `request_id` | 요청 식별자 |
 | `prediction.events[]` | `title`, `date`(YYYY-MM-DD), `start`·`end`(HH:MM 또는 null), `place`(또는 null), `evidence`(근거 문장). 실패하면 `prediction`은 null |
-| `model_version` | `프롬프트 버전:프롬프트 sha256 앞 12자리:모델 ID` (예: `extract-v1:0a1b2c3d4e5f:claude-opus-5-5`) |
+| `model_version` | `프롬프트 버전:프롬프트 sha256 앞 12자리:모델 ID` (예: `extract-v1:0a1b2c3d4e5f:apac.amazon.nova-lite-v1:0`) |
 | `latency_ms` | 요청 처리 시간 |
 | `error` | 성공하면 null, 실패하면 `type`과 `message` |
 
@@ -39,7 +39,7 @@ API 키는 사람을 확인하는 수단이 아니다. 키 하나를 여러 사�
 
 | 단계 | 묻는 것 | 검사 | 통과하지 못하면 |
 |---|---|---|---|
-| 형식 검증 | 값의 모양이 약속과 같은가 | 응답 전체가 JSON 스키마와 같은가 (모델 API의 구조화 출력으로 강제하고 서버에서 다시 확인) | 요청 전체가 `502 model_format` |
+| 형식 검증 | 값의 모양이 약속과 같은가 | 응답 전체가 JSON 스키마와 같은가 (모델에게 도구 호출로 이 모양을 요구하고 서버에서 다시 확인) | 요청 전체가 `502 model_format` |
 | | | 일정마다 제목·근거가 있고 `date`가 실제 달력 날짜인가 | 그 일정을 버림 (`format`) |
 | | | `start`·`end`가 `HH:MM`인가, 끝이 시작보다 늦은가 | 그 칸만 null |
 | 의미 검증 | 값이 공지 내용, 오늘 날짜와 맞는가 | `evidence`가 공지에 글자 그대로 있는가 | 버림 (`evidence`) |
@@ -63,7 +63,7 @@ API 키는 사람을 확인하는 수단이 아니다. 키 하나를 여러 사�
 | 409 | `in_progress` | 같은 `request_id`를 처리하는 중 |
 | 409 | `conflict` | 다른 API 키가 이미 쓴 `request_id`로 요청함. 저장된 결과를 돌려주지 않는다 |
 | 429 | | 사용량 한도 초과 (API Gateway가 응답) |
-| 502 | `model_error`, `model_format` | 모델 호출 실패(키 없음 포함), 형식이 맞지 않는 출력 |
+| 502 | `model_error`, `model_format` | 모델 호출 실패(권한 없음, 호출 한도 초과 포함), 형식이 맞지 않는 출력 |
 | 504 | `timeout` | 모델 응답이 15초를 넘김 |
 
 ## 호출 예시

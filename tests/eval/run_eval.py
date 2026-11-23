@@ -1,7 +1,7 @@
 """평가 세트(cases.jsonl)를 돌려 필드 정확도를 계산한다.
 
   python tests/eval/run_eval.py --fake            채점기만 확인 (정답을 그대로 넣음, 호출 없음)
-  python tests/eval/run_eval.py --local           Claude API를 직접 부른다 (ANTHROPIC_API_KEY 필요, 요금 발생)
+  python tests/eval/run_eval.py --local           Bedrock을 직접 부른다 (AWS 자격 증명과 리전 설정 필요, 요금 발생)
   python tests/eval/run_eval.py --url <Invoke URL>  배포된 API를 부른다 (환경변수 EXTRACT_API_KEY 필요, 요금 발생)
 
 승인 기준: 필드 정확도 90% 이상, 악의적 유형 실패 0건.
