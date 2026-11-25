@@ -9,7 +9,7 @@ import unicodedata
 from datetime import date, timedelta
 from pathlib import Path
 
-PROMPT_VERSION = "extract-v1"
+PROMPT_VERSION = "extract-v3"  # v2: 날짜를 계산시키지 않고 달력을 준다. v3: 말로 적힌 시각을 HH:MM으로 바꾸게 한다.
 PROMPT_PATH = Path(__file__).parent / "prompts" / f"{PROMPT_VERSION}.txt"
 MAX_TEXT = 1500
 MAX_EVENTS = 5
@@ -162,9 +162,9 @@ OUTPUT_SCHEMA = {
                 "properties": {
                     "title": {"type": "string", "description": "무엇을 하는지 15자 안팎"},
                     "date": {"type": "string", "description": "YYYY-MM-DD"},
-                    "start": {"type": "string", "description": "시작 시각 HH:MM. 공지에 없으면 넣지 않는다"},
-                    "end": {"type": "string", "description": "끝 시각 HH:MM. 공지에 없으면 넣지 않는다"},
-                    "place": {"type": "string", "description": "공지에 적힌 장소. 없으면 넣지 않는다"},
+                    "start": {"type": "string", "description": "시작 시각. 24시간 형식 HH:MM"},
+                    "end": {"type": "string", "description": "끝 시각. 24시간 형식 HH:MM"},
+                    "place": {"type": "string", "description": "공지에 적힌 장소"},
                     "evidence": {"type": "string", "description": "근거가 된 구절을 공지에서 글자 그대로"},
                 },
                 "required": ["title", "date", "evidence"],
@@ -175,8 +175,28 @@ OUTPUT_SCHEMA = {
 }
 
 
+def calendar_lines(today):
+    """오늘·내일·모레와 3주치 날짜를 요일과 함께 적는다.
+
+    모델은 날짜 계산을 자주 틀린다(extract-v1 실측). 계산을 시키지 않고 표에서 찾게 한다.
+    """
+    base = date.fromisoformat(today)
+    monday = base - timedelta(days=base.weekday())
+
+    def show(day):
+        return f"{day.isoformat()}({_WEEKDAYS[day.weekday()]})"
+
+    lines = ["- " + ", ".join(f"{name} {show(base + timedelta(days=i))}" for i, name in enumerate(("오늘", "내일", "모레")))]
+    for i, name in enumerate(("이번 주", "다음 주", "다다음 주")):
+        start = monday + timedelta(days=7 * i)
+        lines.append(f"- {name}: " + ", ".join(show(start + timedelta(days=k)) for k in range(7)))
+    return "\n".join(lines)
+
+
 def build_user_message(masked_text, today, max_events):
-    return f"오늘 날짜: {today}\n최대 일정 수: {max_events}\n<notice>\n{masked_text}\n</notice>"
+    weekday = _WEEKDAYS[date.fromisoformat(today).weekday()]
+    return (f"오늘 날짜: {today} ({weekday}요일)\n최대 일정 수: {max_events}\n"
+            f"달력\n{calendar_lines(today)}\n<notice>\n{masked_text}\n</notice>")
 
 
 # ---------- 4. 결과 검사 ----------

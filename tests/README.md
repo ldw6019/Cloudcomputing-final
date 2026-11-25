@@ -29,6 +29,8 @@ python tests/eval/run_eval.py --local           내 PC에서 Bedrock을 직접 �
 python tests/eval/run_eval.py --url <ApiUrl>    배포된 API로 평가 (요금 발생)
 ```
 
+한 건만 볼 때는 `python tests/eval/try_one.py`(기본 예시) 또는 `python tests/eval/try_one.py a02`(평가 세트의 그 건)를 쓴다. 모델이 낸 그대로와 검사 후 결과를 나란히 보여 준다. 배포된 API의 로그에는 모델 출력을 남기지 않으므로, 검사에서 왜 빠졌는지 볼 때 쓴다. Bedrock을 한 번 부른다.
+
 채점: 정답의 날짜·시작·끝·장소 칸을 하나씩 비교한다. 정답에 `"*"`로 적은 칸은 채점하지 않는다. 지어낸 일정은 틀린 칸으로 센다.
 결과는 [../model/README.md](../model/README.md)의 버전별 기록에 적는다.
 

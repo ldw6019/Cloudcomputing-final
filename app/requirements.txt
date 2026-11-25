@@ -1,1 +1,2 @@
-# 추가로 설치할 패키지가 없다. boto3는 Lambda 런타임에 들어 있다.
+# No extra packages: boto3 is included in the Lambda runtime.
+# Keep this file ASCII only: on Korean Windows, sam build reads it as cp949 and fails on Korean text.

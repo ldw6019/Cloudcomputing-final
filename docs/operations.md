@@ -4,7 +4,7 @@
 
 ## 배포 환경
 - AWS 계정 하나, 서울 리전(`ap-northeast-2`), 스택 이름 `coldstart-extract`
-- 팀원은 IAM 사용자로 접속한다. 읽기 권한만 준다.
+- 팀원 두 명이 각자 자기 IAM 사용자로 접속한다. 루트 사용자는 계정 관리(예산 알람, IAM 사용자 생성)에만 쓰고 배포에는 쓰지 않는다.
 
 ## IAM
 | 주체 | 권한 | 범위 |
@@ -15,7 +15,9 @@
 | Lambda 실행 역할 | `bedrock:InvokeModel` | 추론 프로필 `apac.amazon.nova-lite-v1:0` 하나와, 그 프로필을 거친 Nova Lite 모델 호출만. 프로필이 요청을 아시아·태평양의 여러 리전으로 보내므로 모델 ARN의 리전 자리만 `*`다 |
 | Lambda 실행 역할 | `dynamodb:PutItem`, `GetItem`, `UpdateItem` | `extract_requests` 테이블만 |
 | Lambda 실행 역할 | CloudWatch Logs 쓰기 | AWS 관리형 정책 `AWSLambdaBasicExecutionRole` |
-| 팀원 IAM 사용자 | 읽기 | 자원을 만들거나 지우지 못한다 |
+| 개발자 IAM 사용자 (팀원 각자) | `AdministratorAccess` | 배포(`sam deploy`)가 IAM 역할, Lambda, API Gateway, DynamoDB, 로그 그룹을 만들어야 해서 넓게 준다. 각자 MFA를 걸고, 액세스 키를 서로 주고받지 않는다. 발표 뒤 팀원 사용자는 지운다 |
+
+권한은 둘로 나눠서 본다. 개발자 권한은 서비스를 만들고 지우는 사람의 권한이라 넓다. 서비스 권한(Lambda 실행 역할)은 요청을 처리할 때 쓰는 권한이라 위 표대로 테이블 하나와 모델 하나로 좁혔다. 호출자는 IAM 권한 없이 API 키만 가진다.
 
 비밀정보: 모델 호출에는 API 키가 없다. Lambda 실행 역할의 IAM 권한으로 Bedrock을 부른다. 남는 비밀값은 API Gateway의 API 키 하나이고, 코드·템플릿·Git에 쓰지 않는다. 액세스 키와 `.env`는 Git에 올리지 않는다.
 

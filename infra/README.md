@@ -34,7 +34,9 @@
 
 | 날짜 | Git 커밋 | Lambda 버전 | `model_version` | 평가 세트 |
 |---|---|---|---|---|
-| TODO: 첫 배포 후 | | | | `eval-v1` |
+| 2026-11-25 | `ec4be93` (+ 설정 파일 주석을 영어로 바꾼 것, 커밋 전) | 1 | `extract-v1:a396fc597595:apac.amazon.nova-lite-v1:0` | 돌리지 않음. 실제 호출 1건에서 상대 날짜 오류를 확인해 `extract-v2`로 고침 |
+| 2026-11-25 | 커밋 전 작업본 (`extract-v2`) | TODO: 로그의 `function_version`으로 확인 | `extract-v2:3af086f12082:apac.amazon.nova-lite-v1:0` | 돌리지 않음. 실제 호출 1건에서 날짜는 맞고 시작 시각이 빠져 `extract-v3`로 고침 |
+| 2026-11-25 | 이 줄을 넣은 커밋 (`extract-v3`) | TODO: 로그의 `function_version`으로 확인 | `extract-v3:e51d2b82bc89:apac.amazon.nova-lite-v1:0` | 아직 돌리지 않음 (`eval-v1`) |
 
 | 항목 | 값 |
 |---|---|

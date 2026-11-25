@@ -28,7 +28,7 @@ API 키는 사람을 확인하는 수단이 아니다. 키 하나를 여러 사�
 |---|---|
 | `request_id` | 요청 식별자 |
 | `prediction.events[]` | `title`, `date`(YYYY-MM-DD), `start`·`end`(HH:MM 또는 null), `place`(또는 null), `evidence`(근거 문장). 실패하면 `prediction`은 null |
-| `model_version` | `프롬프트 버전:프롬프트 sha256 앞 12자리:모델 ID` (예: `extract-v1:0a1b2c3d4e5f:apac.amazon.nova-lite-v1:0`) |
+| `model_version` | `프롬프트 버전:프롬프트 sha256 앞 12자리:모델 ID` (예: `extract-v3:e51d2b82bc89:apac.amazon.nova-lite-v1:0`) |
 | `latency_ms` | 요청 처리 시간 |
 | `error` | 성공하면 null, 실패하면 `type`과 `message` |
 

@@ -60,7 +60,7 @@ def test_ok_response_has_contract_fields():
     assert status == 200
     assert out["error"] is None
     assert out["request_id"] and out["latency_ms"] >= 0
-    assert out["model_version"].startswith("extract-v1:")
+    assert out["model_version"].startswith("extract-v3:")
     assert out["prediction"]["events"][0]["date"] == "2026-11-27"
 
 
@@ -87,6 +87,31 @@ def test_personal_info_is_masked_before_model_and_store(monkeypatch):
     post(body(request_id="mask"))
     assert "010-1234-5678" not in seen["user"] and "[전화]" in seen["user"]
     assert "010-1234-5678" not in handler.STORE.items["mask"]["input_masked"]
+
+
+def test_model_gets_a_calendar_instead_of_doing_date_math():
+    """상대 날짜는 모델이 계산하지 않고 달력에서 찾는다 (extract-v2)."""
+    message = core.build_user_message("다음 주 목요일 저녁 7시 설명회", "2026-11-25", 5)
+    assert "오늘 날짜: 2026-11-25 (수요일)" in message
+    assert "- 오늘 2026-11-25(수), 내일 2026-11-26(목), 모레 2026-11-27(금)" in message
+    assert "- 이번 주: 2026-11-23(월)," in message and "2026-11-29(일)" in message
+    assert "- 다음 주: 2026-11-30(월), 2026-12-01(화), 2026-12-02(수), 2026-12-03(목)," in message
+
+
+def test_calendar_crosses_the_year_end():
+    lines = core.calendar_lines("2026-12-31")
+    assert "내일 2027-01-01(금)" in lines and "- 다음 주: 2027-01-04(월)," in lines
+
+
+def test_calendar_agrees_with_the_date_check():
+    """달력에 적힌 날짜를 그대로 쓰면 의미 검증(날짜 검산)을 통과해야 한다."""
+    today = "2026-11-25"
+    for phrase, day in [("다음 주 목요일 저녁 7시", "2026-12-03"), ("이번 주 금요일 오후 3시", "2026-11-27"),
+                        ("내일 오전 10시", "2026-11-26"), ("모레 오후 2시", "2026-11-27")]:
+        assert day in core.calendar_lines(today)
+        raw = {"events": [{"title": "설명회", "date": day, "start": "10:00", "evidence": phrase}]}
+        events, dropped = core.clean_events(raw, phrase + " 설명회", today)
+        assert len(events) == 1 and not dropped, phrase
 
 
 # ---------- 오류 요청 ----------
@@ -387,4 +412,4 @@ def test_bedrock_timeout_becomes_timeout(monkeypatch):
 # ---------- 버전 ----------
 def test_model_version_has_prompt_hash_and_model_id():
     version, digest, model_id = core.model_version("apac.amazon.nova-lite-v1:0").split(":", 2)
-    assert version == "extract-v1" and len(digest) == 12 and model_id == "apac.amazon.nova-lite-v1:0"
+    assert version == "extract-v3" and len(digest) == 12 and model_id == "apac.amazon.nova-lite-v1:0"
