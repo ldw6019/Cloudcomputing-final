@@ -1,0 +1,124 @@
+실제 터미널 출력에서 옮긴 것이다 (2026-11-25, Windows PowerShell 5.1).
+계정 ID와 API 키 값은 가렸고, 프롬프트 표시는 '>'로 바꿨다. 그 밖의 글자는 고치지 않았다.
+달력을 함께 주도록 고친 extract-v2 배포(Lambda 버전 2)와 같은 공지의 호출 결과. 날짜와 장소는 맞고 시작 시각이 없다.
+======================================================================
+> sam deploy
+
+        Managed S3 bucket: aws-sam-cli-managed-default-samclisourcebucket-zc6pmekt9svi
+        Auto resolution of buckets can be turned off by setting resolve_s3=False
+        To use a specific S3 bucket, set --s3-bucket=<bucket_name>
+        Above settings can be stored in samconfig.toml
+        Uploading to c8bcc51b60d4dbe744f7e2c3642d4d9d  14882 / 14882  (100.00%)
+
+        Deploying with following values
+        ===============================
+        Stack name                   : coldstart-extract
+        Region                       : ap-northeast-2
+        Confirm changeset            : True
+        Disable rollback             : False
+        Deployment s3 bucket         : aws-sam-cli-managed-default-samclisourcebucket-zc6pmekt9svi
+        Capabilities                 : ["CAPABILITY_IAM"]
+        Parameter overrides          : {}
+        Signing Profiles             : {}
+
+Initiating deployment
+=====================
+
+        Uploading to 3b67314e7f41c2cef2ce9150e17a11c7.template  5272 / 5272  (100.00%)
+
+
+Waiting for changeset to be created..
+
+CloudFormation stack changeset
+-------------------------------------------------------------------------------------------------------------------------------------------------
+Operation                            LogicalResourceId                    ResourceType                         Replacement
+-------------------------------------------------------------------------------------------------------------------------------------------------
++ Add                                ExtractFunctionVersion6b8b59020a     AWS::Lambda::Version                 N/A
+* Modify                             ExtractFunctionAliaslive             AWS::Lambda::Alias                   False
+* Modify                             ExtractFunction                      AWS::Lambda::Function                False
+- Delete                             ExtractFunctionVersion196410cc35     AWS::Lambda::Version                 N/A
+-------------------------------------------------------------------------------------------------------------------------------------------------
+
+
+Changeset created successfully. arn:aws:cloudformation:ap-northeast-2:<가림>:changeSet/samcli-deploy1795589042/f53593ff-bf5d-4319-bd17-a10534ab5d6a
+
+
+Previewing CloudFormation changeset before deployment
+======================================================
+Deploy this changeset? [y/N]: y
+
+2026-11-25 15:44:15 - Waiting for stack create/update to complete
+
+CloudFormation events from stack operations (refresh every 5.0 seconds)
+-------------------------------------------------------------------------------------------------------------------------------------------------
+ResourceStatus                       ResourceType                         LogicalResourceId                    ResourceStatusReason
+-------------------------------------------------------------------------------------------------------------------------------------------------
+UPDATE_IN_PROGRESS                   AWS::CloudFormation::Stack           coldstart-extract                    User Initiated
+UPDATE_IN_PROGRESS                   AWS::Lambda::Function                ExtractFunction                      -
+UPDATE_COMPLETE                      AWS::Lambda::Function                ExtractFunction                      -
+CREATE_IN_PROGRESS                   AWS::Lambda::Version                 ExtractFunctionVersion6b8b59020a     -
+CREATE_IN_PROGRESS                   AWS::Lambda::Version                 ExtractFunctionVersion6b8b59020a     Resource creation Initiated
+CREATE_COMPLETE                      AWS::Lambda::Version                 ExtractFunctionVersion6b8b59020a     -
+UPDATE_IN_PROGRESS                   AWS::Lambda::Alias                   ExtractFunctionAliaslive             -
+UPDATE_COMPLETE                      AWS::Lambda::Alias                   ExtractFunctionAliaslive             -
+UPDATE_COMPLETE_CLEANUP_IN_PROGRES   AWS::CloudFormation::Stack           coldstart-extract                    -
+S
+DELETE_SKIPPED                       AWS::Lambda::Version                 ExtractFunctionVersion196410cc35     -
+UPDATE_COMPLETE                      AWS::CloudFormation::Stack           coldstart-extract                    -
+-------------------------------------------------------------------------------------------------------------------------------------------------
+
+CloudFormation outputs from deployed stack
+----------------------------------------------------------------------------------------------------------------------------------------------------
+Outputs
+----------------------------------------------------------------------------------------------------------------------------------------------------
+Key                 TableName
+Description         -
+Value               extract_requests
+
+Key                 FunctionName
+Description         -
+Value               coldstart-extract-ExtractFunction-UstZjePOm4yM
+
+Key                 ApiUrl
+Description         Invoke URL (?? /extract ? ?? ???)
+Value               https://1sfq6u79nf.execute-api.ap-northeast-2.amazonaws.com/prod
+
+Key                 ApiKeyId
+Description         API ? ID (?? ??? API Gateway > API ??? ??)
+Value               s10em5n1i7
+
+Key                 FunctionVersion
+Description         ?? ??? ???? Lambda ??
+Value               2
+----------------------------------------------------------------------------------------------------------------------------------------------------
+
+
+Successfully created/updated stack - coldstart-extract in ap-northeast-2
+
+
+> try {
+    $r = Invoke-RestMethod -Method Post -Uri "$url/extract" -Headers @{ "x-api-key" = $key } -ContentType "application/json; charset=utf-8" -Body ([Text.Encoding]::UTF8.GetBytes($body))
+    "200"; $r | ConvertTo-Json -Depth 6
+  } catch {
+    [int]$_.Exception.Response.StatusCode
+    $s = New-Object IO.StreamReader($_.Exception.Response.GetResponseStream(), [Text.Encoding]::UTF8); $s.ReadToEnd()
+  }
+200
+{
+    "request_id":  "de4a1a144bee4ab082d02131dbb858ab",
+    "prediction":  {
+                       "events":  [
+                                      {
+                                          "title":  "설명회",
+                                          "date":  "2026-12-03",
+                                          "start":  null,
+                                          "end":  null,
+                                          "place":  "공학관",
+                                          "evidence":  "다음 주 목요일 저녁 7시 공학관에서 설명회. 문의 [전화]"
+                                      }
+                                  ]
+                   },
+    "model_version":  "extract-v2:3af086f12082:apac.amazon.nova-lite-v1:0",
+    "latency_ms":  3851,
+    "error":  null
+}

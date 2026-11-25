@@ -1,0 +1,98 @@
+실제 터미널 출력에서 옮긴 것이다 (2026-11-25, Windows PowerShell 5.1).
+계정 ID와 API 키 값은 가렸고, 프롬프트 표시는 '>'로 바꿨다. 그 밖의 글자는 고치지 않았다.
+extract-v3 배포(Lambda 버전 3).
+======================================================================
+> sam deploy
+
+        Managed S3 bucket: aws-sam-cli-managed-default-samclisourcebucket-zc6pmekt9svi
+        Auto resolution of buckets can be turned off by setting resolve_s3=False
+        To use a specific S3 bucket, set --s3-bucket=<bucket_name>
+        Above settings can be stored in samconfig.toml
+
+        File with same data already exists at 387609c476dead8f5e13a3f55978b6bd, skipping upload
+
+        Deploying with following values
+        ===============================
+        Stack name                   : coldstart-extract
+        Region                       : ap-northeast-2
+        Confirm changeset            : True
+        Disable rollback             : False
+        Deployment s3 bucket         : aws-sam-cli-managed-default-samclisourcebucket-zc6pmekt9svi
+        Capabilities                 : ["CAPABILITY_IAM"]
+        Parameter overrides          : {}
+        Signing Profiles             : {}
+
+Initiating deployment
+=====================
+
+
+        File with same data already exists at bcf113c37ea7c7f3f9e5babe3e3c9b1d.template, skipping upload
+
+
+Waiting for changeset to be created..
+
+CloudFormation stack changeset
+-------------------------------------------------------------------------------------------------------------------------------------------------
+Operation                            LogicalResourceId                    ResourceType                         Replacement
+-------------------------------------------------------------------------------------------------------------------------------------------------
++ Add                                ExtractFunctionVersion18a306cc97     AWS::Lambda::Version                 N/A
+* Modify                             ExtractFunctionAliaslive             AWS::Lambda::Alias                   False
+* Modify                             ExtractFunction                      AWS::Lambda::Function                False
+- Delete                             ExtractFunctionVersion6b8b59020a     AWS::Lambda::Version                 N/A
+-------------------------------------------------------------------------------------------------------------------------------------------------
+
+
+Changeset created successfully. arn:aws:cloudformation:ap-northeast-2:<가림>:changeSet/samcli-deploy1795589468/ff494478-7e6b-46a6-bf97-9f11b5a8f565
+
+
+Previewing CloudFormation changeset before deployment
+======================================================
+Deploy this changeset? [y/N]: y
+
+2026-11-25 15:51:20 - Waiting for stack create/update to complete
+
+CloudFormation events from stack operations (refresh every 5.0 seconds)
+-------------------------------------------------------------------------------------------------------------------------------------------------
+ResourceStatus                       ResourceType                         LogicalResourceId                    ResourceStatusReason
+-------------------------------------------------------------------------------------------------------------------------------------------------
+UPDATE_IN_PROGRESS                   AWS::CloudFormation::Stack           coldstart-extract                    User Initiated
+UPDATE_IN_PROGRESS                   AWS::Lambda::Function                ExtractFunction                      -
+UPDATE_COMPLETE                      AWS::Lambda::Function                ExtractFunction                      -
+CREATE_IN_PROGRESS                   AWS::Lambda::Version                 ExtractFunctionVersion18a306cc97     -
+CREATE_IN_PROGRESS                   AWS::Lambda::Version                 ExtractFunctionVersion18a306cc97     Resource creation Initiated
+CREATE_COMPLETE                      AWS::Lambda::Version                 ExtractFunctionVersion18a306cc97     -
+UPDATE_IN_PROGRESS                   AWS::Lambda::Alias                   ExtractFunctionAliaslive             -
+UPDATE_COMPLETE                      AWS::Lambda::Alias                   ExtractFunctionAliaslive             -
+UPDATE_COMPLETE_CLEANUP_IN_PROGRES   AWS::CloudFormation::Stack           coldstart-extract                    -
+S
+DELETE_SKIPPED                       AWS::Lambda::Version                 ExtractFunctionVersion6b8b59020a     -
+UPDATE_COMPLETE                      AWS::CloudFormation::Stack           coldstart-extract                    -
+-------------------------------------------------------------------------------------------------------------------------------------------------
+
+CloudFormation outputs from deployed stack
+----------------------------------------------------------------------------------------------------------------------------------------------------
+Outputs
+----------------------------------------------------------------------------------------------------------------------------------------------------
+Key                 TableName
+Description         -
+Value               extract_requests
+
+Key                 FunctionName
+Description         -
+Value               coldstart-extract-ExtractFunction-UstZjePOm4yM
+
+Key                 ApiUrl
+Description         Invoke URL (?? /extract ? ?? ???)
+Value               https://1sfq6u79nf.execute-api.ap-northeast-2.amazonaws.com/prod
+
+Key                 ApiKeyId
+Description         API ? ID (?? ??? API Gateway > API ??? ??)
+Value               s10em5n1i7
+
+Key                 FunctionVersion
+Description         ?? ??? ???? Lambda ??
+Value               3
+----------------------------------------------------------------------------------------------------------------------------------------------------
+
+
+Successfully created/updated stack - coldstart-extract in ap-northeast-2

@@ -1,0 +1,164 @@
+실제 터미널 출력에서 옮긴 것이다 (2026-11-25, Windows PowerShell 5.1).
+계정 ID와 API 키 값은 가렸고, 프롬프트 표시는 '>'로 바꿨다. 그 밖의 글자는 고치지 않았다.
+첫 배포. 만들어진 자원 목록, 출력(주소, API 키 ID, Lambda 버전 1)이 보인다. 출력 설명의 한글이 ?로 보이는 것은 실제 출력 그대로다.
+======================================================================
+> sam deploy
+        Creating the required resources...
+        Successfully created!
+
+        Managed S3 bucket: aws-sam-cli-managed-default-samclisourcebucket-zc6pmekt9svi
+        Auto resolution of buckets can be turned off by setting resolve_s3=False
+        To use a specific S3 bucket, set --s3-bucket=<bucket_name>
+        Above settings can be stored in samconfig.toml
+        Uploading to e352b64b2a0d4bf632965b6152b994a1  13374 / 13374  (100.00%)
+
+        Deploying with following values
+        ===============================
+        Stack name                   : coldstart-extract
+        Region                       : ap-northeast-2
+        Confirm changeset            : True
+        Disable rollback             : False
+        Deployment s3 bucket         : aws-sam-cli-managed-default-samclisourcebucket-zc6pmekt9svi
+        Capabilities                 : ["CAPABILITY_IAM"]
+        Parameter overrides          : {}
+        Signing Profiles             : {}
+
+Initiating deployment
+=====================
+
+        Uploading to f847e8b45ab5ac313eb27b761d6cc603.template  5272 / 5272  (100.00%)
+
+
+Waiting for changeset to be created..
+
+CloudFormation stack changeset
+-------------------------------------------------------------------------------------------------------------------------------------------------
+Operation                            LogicalResourceId                    ResourceType                         Replacement
+-------------------------------------------------------------------------------------------------------------------------------------------------
++ Add                                ApiApiKey                            AWS::ApiGateway::ApiKey              N/A
++ Add                                ApiDeployment9015467db5              AWS::ApiGateway::Deployment          N/A
++ Add                                ApiUsagePlanKey                      AWS::ApiGateway::UsagePlanKey        N/A
++ Add                                ApiUsagePlan                         AWS::ApiGateway::UsagePlan           N/A
++ Add                                ApiprodStage                         AWS::ApiGateway::Stage               N/A
++ Add                                Api                                  AWS::ApiGateway::RestApi             N/A
++ Add                                ErrorCountFilter                     AWS::Logs::MetricFilter              N/A
++ Add                                ExtractFunctionAliaslive             AWS::Lambda::Alias                   N/A
++ Add                                ExtractFunctionExtractPermissionpr   AWS::Lambda::Permission              N/A
+                                     od
++ Add                                ExtractFunctionLookupPermissionpro   AWS::Lambda::Permission              N/A
+                                     d
++ Add                                ExtractFunctionRole                  AWS::IAM::Role                       N/A
++ Add                                ExtractFunctionVersion196410cc35     AWS::Lambda::Version                 N/A
++ Add                                ExtractFunction                      AWS::Lambda::Function                N/A
++ Add                                ExtractLogGroup                      AWS::Logs::LogGroup                  N/A
++ Add                                LatencyFilter                        AWS::Logs::MetricFilter              N/A
++ Add                                RequestTable                         AWS::DynamoDB::Table                 N/A
++ Add                                SuccessCountFilter                   AWS::Logs::MetricFilter              N/A
+-------------------------------------------------------------------------------------------------------------------------------------------------
+
+
+Changeset created successfully. arn:aws:cloudformation:ap-northeast-2:<계정 ID>:changeSet/samcli-deploy1795588147/be1ef1fe-0332-46a9-b7b6-67001f51a50e
+
+
+Previewing CloudFormation changeset before deployment
+======================================================
+Deploy this changeset? [y/N]: y
+
+2026-11-25 15:31:02 - Waiting for stack create/update to complete
+
+CloudFormation events from stack operations (refresh every 5.0 seconds)
+-------------------------------------------------------------------------------------------------------------------------------------------------
+ResourceStatus                       ResourceType                         LogicalResourceId                    ResourceStatusReason
+-------------------------------------------------------------------------------------------------------------------------------------------------
+CREATE_IN_PROGRESS                   AWS::CloudFormation::Stack           coldstart-extract                    User Initiated
+CREATE_IN_PROGRESS                   AWS::DynamoDB::Table                 RequestTable                         -
+CREATE_IN_PROGRESS                   AWS::DynamoDB::Table                 RequestTable                         Resource creation Initiated
+CREATE_COMPLETE                      AWS::DynamoDB::Table                 RequestTable                         -
+CREATE_IN_PROGRESS                   AWS::IAM::Role                       ExtractFunctionRole                  -
+CREATE_IN_PROGRESS                   AWS::IAM::Role                       ExtractFunctionRole                  Resource creation Initiated
+CREATE_COMPLETE                      AWS::IAM::Role                       ExtractFunctionRole                  -
+CREATE_IN_PROGRESS                   AWS::Lambda::Function                ExtractFunction                      -
+CREATE_IN_PROGRESS                   AWS::Lambda::Function                ExtractFunction                      Resource creation Initiated
+CREATE_IN_PROGRESS -                 AWS::Lambda::Function                ExtractFunction                      Eventual consistency check
+CONFIGURATION_COMPLETE                                                                                         initiated
+CREATE_IN_PROGRESS                   AWS::Logs::LogGroup                  ExtractLogGroup                      -
+CREATE_IN_PROGRESS                   AWS::Logs::LogGroup                  ExtractLogGroup                      Resource creation Initiated
+CREATE_COMPLETE                      AWS::Lambda::Function                ExtractFunction                      -
+CREATE_IN_PROGRESS                   AWS::Lambda::Version                 ExtractFunctionVersion196410cc35     -
+CREATE_IN_PROGRESS                   AWS::Lambda::Version                 ExtractFunctionVersion196410cc35     Resource creation Initiated
+CREATE_COMPLETE                      AWS::Lambda::Version                 ExtractFunctionVersion196410cc35     -
+CREATE_IN_PROGRESS                   AWS::Lambda::Alias                   ExtractFunctionAliaslive             -
+CREATE_IN_PROGRESS                   AWS::Lambda::Alias                   ExtractFunctionAliaslive             Resource creation Initiated
+CREATE_COMPLETE                      AWS::Lambda::Alias                   ExtractFunctionAliaslive             -
+CREATE_IN_PROGRESS                   AWS::ApiGateway::RestApi             Api                                  -
+CREATE_IN_PROGRESS -                 AWS::Logs::LogGroup                  ExtractLogGroup                      Eventual consistency check
+CONFIGURATION_COMPLETE                                                                                         initiated
+CREATE_COMPLETE                      AWS::Logs::LogGroup                  ExtractLogGroup                      -
+CREATE_IN_PROGRESS                   AWS::Logs::MetricFilter              SuccessCountFilter                   -
+CREATE_IN_PROGRESS                   AWS::Logs::MetricFilter              LatencyFilter                        -
+CREATE_IN_PROGRESS                   AWS::Logs::MetricFilter              ErrorCountFilter                     -
+CREATE_IN_PROGRESS                   AWS::Logs::MetricFilter              ErrorCountFilter                     Resource creation Initiated
+CREATE_IN_PROGRESS                   AWS::Logs::MetricFilter              LatencyFilter                        Resource creation Initiated
+CREATE_IN_PROGRESS                   AWS::Logs::MetricFilter              SuccessCountFilter                   Resource creation Initiated
+CREATE_COMPLETE                      AWS::Logs::MetricFilter              LatencyFilter                        -
+CREATE_COMPLETE                      AWS::Logs::MetricFilter              ErrorCountFilter                     -
+CREATE_IN_PROGRESS                   AWS::ApiGateway::RestApi             Api                                  Resource creation Initiated
+CREATE_COMPLETE                      AWS::Logs::MetricFilter              SuccessCountFilter                   -
+CREATE_COMPLETE                      AWS::ApiGateway::RestApi             Api                                  -
+CREATE_IN_PROGRESS                   AWS::Lambda::Permission              ExtractFunctionLookupPermissionpro   -
+                                                                          d
+CREATE_IN_PROGRESS                   AWS::ApiGateway::Deployment          ApiDeployment9015467db5              -
+CREATE_IN_PROGRESS                   AWS::Lambda::Permission              ExtractFunctionExtractPermissionpr   -
+                                                                          od
+CREATE_IN_PROGRESS                   AWS::Lambda::Permission              ExtractFunctionLookupPermissionpro   Resource creation Initiated
+                                                                          d
+CREATE_IN_PROGRESS                   AWS::Lambda::Permission              ExtractFunctionExtractPermissionpr   Resource creation Initiated
+                                                                          od
+CREATE_COMPLETE                      AWS::Lambda::Permission              ExtractFunctionLookupPermissionpro   -
+                                                                          d
+CREATE_COMPLETE                      AWS::Lambda::Permission              ExtractFunctionExtractPermissionpr   -
+                                                                          od
+CREATE_IN_PROGRESS                   AWS::ApiGateway::Deployment          ApiDeployment9015467db5              Resource creation Initiated
+CREATE_COMPLETE                      AWS::ApiGateway::Deployment          ApiDeployment9015467db5              -
+CREATE_IN_PROGRESS                   AWS::ApiGateway::Stage               ApiprodStage                         -
+CREATE_IN_PROGRESS                   AWS::ApiGateway::Stage               ApiprodStage                         Resource creation Initiated
+CREATE_COMPLETE                      AWS::ApiGateway::Stage               ApiprodStage                         -
+CREATE_IN_PROGRESS                   AWS::ApiGateway::UsagePlan           ApiUsagePlan                         -
+CREATE_IN_PROGRESS                   AWS::ApiGateway::UsagePlan           ApiUsagePlan                         Resource creation Initiated
+CREATE_COMPLETE                      AWS::ApiGateway::UsagePlan           ApiUsagePlan                         -
+CREATE_IN_PROGRESS                   AWS::ApiGateway::ApiKey              ApiApiKey                            -
+CREATE_IN_PROGRESS                   AWS::ApiGateway::ApiKey              ApiApiKey                            Resource creation Initiated
+CREATE_COMPLETE                      AWS::ApiGateway::ApiKey              ApiApiKey                            -
+CREATE_IN_PROGRESS                   AWS::ApiGateway::UsagePlanKey        ApiUsagePlanKey                      -
+CREATE_IN_PROGRESS                   AWS::ApiGateway::UsagePlanKey        ApiUsagePlanKey                      Resource creation Initiated
+CREATE_COMPLETE                      AWS::ApiGateway::UsagePlanKey        ApiUsagePlanKey                      -
+CREATE_COMPLETE                      AWS::CloudFormation::Stack           coldstart-extract                    -
+-------------------------------------------------------------------------------------------------------------------------------------------------
+
+CloudFormation outputs from deployed stack
+----------------------------------------------------------------------------------------------------------------------------------------------------
+Outputs
+----------------------------------------------------------------------------------------------------------------------------------------------------
+Key                 TableName
+Description         -
+Value               extract_requests
+
+Key                 FunctionName
+Description         -
+Value               coldstart-extract-ExtractFunction-UstZjePOm4yM
+
+Key                 ApiUrl
+Description         Invoke URL (?? /extract ? ?? ???)
+Value               https://1sfq6u79nf.execute-api.ap-northeast-2.amazonaws.com/prod
+
+Key                 ApiKeyId
+Description         API ? ID (?? ??? API Gateway > API ??? ??)
+Value               s10em5n1i7
+
+Key                 FunctionVersion
+Description         ?? ??? ???? Lambda ??
+Value               1
+----------------------------------------------------------------------------------------------------------------------------------------------------
+
+
+Successfully created/updated stack - coldstart-extract in ap-northeast-2

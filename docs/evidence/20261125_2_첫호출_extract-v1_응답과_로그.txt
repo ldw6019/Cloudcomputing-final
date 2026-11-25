@@ -1,0 +1,45 @@
+실제 터미널 출력에서 옮긴 것이다 (2026-11-25, Windows PowerShell 5.1).
+계정 ID와 API 키 값은 가렸고, 프롬프트 표시는 '>'로 바꿨다. 그 밖의 글자는 고치지 않았다.
+배포된 주소로 한 첫 호출(extract-v1). 200이지만 일정이 0건이다. 로그의 dropped_reasons에서 원인(weekday: 모델이 낸 날짜의 요일이 틀림)을 찾았다.
+======================================================================
+> try {
+    $r = Invoke-RestMethod -Method Post -Uri "$url/extract" -Headers @{ "x-api-key" = $key } -ContentType "application/json; charset=utf-8" -Body ([Text.Encoding]::UTF8.GetBytes($body))
+    "200"; $r | ConvertTo-Json -Depth 6
+  } catch {
+    [int]$_.Exception.Response.StatusCode
+    $s = New-Object IO.StreamReader($_.Exception.Response.GetResponseStream(), [Text.Encoding]::UTF8); $s.ReadToEnd()
+  }
+200
+{
+    "request_id":  "31748b2aedae42b28b65cbc9a8ef09e1",
+    "prediction":  {
+                       "events":  [
+
+                                  ]
+                   },
+    "model_version":  "extract-v1:a396fc597595:apac.amazon.nova-lite-v1:0",
+    "latency_ms":  3904,
+    "error":  null
+}
+
+> sam logs --stack-name coldstart-extract --region ap-northeast-2
+2026/11/25/[1]2716206fe5844557bc80eff06c7359a5 2026-11-25T06:40:27.026000+00:00 INIT_START Runtime Version: python:3.14.mainline.v118   Runtime Version ARN: arn:aws:lambda:ap-northeast-2::runtime:eaebdc1115476ede1dce9876df554dcaaae527c20c43bd19bfeaa754e9eafb4d
+2026/11/25/[1]2716206fe5844557bc80eff06c7359a5 2026-11-25T06:40:27.156000+00:00 START RequestId: 6c68bd30-454c-43c7-ad25-16a354936a21 Version: 1
+2026/11/25/[1]2716206fe5844557bc80eff06c7359a5 2026-11-25T06:40:31.079000+00:00 {
+  "timestamp": "2026-11-25T06:40:31.079+00:00",
+  "request_id": "31748b2aedae42b28b65cbc9a8ef09e1",
+  "status": "SUCCEEDED",
+  "model_version": "extract-v1:a396fc597595:apac.amazon.nova-lite-v1:0",
+  "function_version": "1",
+  "error_type": null,
+  "error_detail": null,
+  "latency_ms": 3904,
+  "input_tokens": 1645,
+  "output_tokens": 114,
+  "dropped_events": 1,
+  "dropped_reasons": {
+    "weekday": 1
+  }
+}
+2026/11/25/[1]2716206fe5844557bc80eff06c7359a5 2026-11-25T06:40:31.081000+00:00 END RequestId: 6c68bd30-454c-43c7-ad25-16a354936a21
+2026/11/25/[1]2716206fe5844557bc80eff06c7359a5 2026-11-25T06:40:31.081000+00:00 REPORT RequestId: 6c68bd30-454c-43c7-ad25-16a354936a21  Duration: 3924.20ms   Billed Duration: 4052 ms        Memory Size: 256 MB     Max Memory Used: 94 MB  Init Duration: 126.99 ms
