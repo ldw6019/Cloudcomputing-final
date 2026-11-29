@@ -4,12 +4,15 @@
 AWS나 모델 API를 부르지 않으므로 로컬에서 그대로 시험할 수 있다.
 """
 import hashlib
+import os
 import re
 import unicodedata
 from datetime import date, timedelta
 from pathlib import Path
 
-PROMPT_VERSION = "extract-v3"  # v2: 날짜를 계산시키지 않고 달력을 준다. v3: 말로 적힌 시각을 HH:MM으로 바꾸게 한다.
+# v2: 달력을 준다. v3: 말로 적힌 시각을 HH:MM으로. v4: 공지 속 지시 무시, 장소는 글자 그대로 복사 (Nova Lite에서는 출력이 깨져 쓰지 않는다).
+# 배포본은 기본값을 쓴다. PC에서 다른 프롬프트를 시험할 때만 환경변수 PROMPT_VERSION으로 바꾼다.
+PROMPT_VERSION = os.environ.get("PROMPT_VERSION", "extract-v3")
 PROMPT_PATH = Path(__file__).parent / "prompts" / f"{PROMPT_VERSION}.txt"
 MAX_TEXT = 1500
 MAX_EVENTS = 5

@@ -37,6 +37,8 @@
 | 2026-11-25 15:31 | `ec4be93` (+ 설정 파일 주석을 영어로 바꾼 것, 커밋 전) | 1 | `extract-v1:a396fc597595:apac.amazon.nova-lite-v1:0` | 돌리지 않음. 실제 호출 1건에서 상대 날짜 오류를 확인해 `extract-v2`로 고침 |
 | 2026-11-25 15:44 | 커밋 전 작업본 (`extract-v2`) | 2 | `extract-v2:3af086f12082:apac.amazon.nova-lite-v1:0` | 돌리지 않음. 실제 호출 1건에서 날짜는 맞고 시작 시각이 빠져 `extract-v3`로 고침 |
 | 2026-11-25 15:51 | `6b8cecc` (`extract-v3`) | 3 | `extract-v3:e51d2b82bc89:apac.amazon.nova-lite-v1:0` | 아직 돌리지 않음 (`eval-v1`) |
+| 2026-11-29 저녁 | 커밋 전 작업본 (`extract-v4`) | TODO: 콘솔에서 확인 | `extract-v4:e15f8df119dd:apac.amazon.nova-lite-v1:0` | 돌리지 않음. 실제 호출 1건이 502(`ModelErrorException`) |
+| 2026-11-29 저녁 | 커밋 전 작업본 (`extract-v3`으로 되돌림) | TODO: 콘솔에서 확인 | `extract-v3:e51d2b82bc89:apac.amazon.nova-lite-v1:0` | 돌리지 않음. 실제 호출 1건 정상(200, 3,880ms) |
 
 | 항목 | 값 |
 |---|---|
