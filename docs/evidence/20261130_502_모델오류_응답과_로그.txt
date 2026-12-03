@@ -1,0 +1,38 @@
+외부 서비스 실패: 모델 호출이 실패한 요청의 응답과 로그 (2026-11-30)
+
+배포된 주소(Lambda 버전 5, extract-v3)를 PowerShell의 Call 함수로 부른 결과와,
+sam logs로 본 그 요청의 로그다. 일부러 만든 실패가 아니라 실제로 난 것이다.
+Bedrock이 ModelErrorException을 돌려주었고, Lambda는 502로 답하고 로그에 error_detail을 남겼다.
+터미널 출력에서 옮겼고 고친 곳은 없다. 로그 시각은 UTC다(한국 시각 15:29).
+
+======================================================================
+
+> Call "이번주 토요일 아침 9시 미래관에서 AI해커톤 개최. 문의 010-1314-5678, 종료시각 무박2일 다음날 13시"
+502
+{"request_id": "39fb0e235fc4482c82995ff46ab685ba", "prediction": null, "model_version": "extract-v3:e51d2b82bc89:apac.amazon.nova-lite-v1:0", "latency_ms": 6916, "error": {"type": "model_error", "message": "모델 호출에 실패했습니다."}}
+
+> sam logs --stack-name coldstart-extract --name ExtractFunction --start-time "15min ago"
+2026-11-30T06:29:19.344000+00:00 START RequestId: f731962b-87c2-4943-8aac-02559b2359c3 Version: 5
+2026-11-30T06:29:26.271000+00:00 {
+  "timestamp": "2026-11-30T06:29:26.271+00:00",
+  "request_id": "39fb0e235fc4482c82995ff46ab685ba",
+  "status": "FAILED",
+  "model_version": "extract-v3:e51d2b82bc89:apac.amazon.nova-lite-v1:0",
+  "function_version": "5",
+  "error_type": "model_error",
+  "error_detail": "ModelErrorException",
+  "latency_ms": 6916,
+  "input_tokens": null,
+  "output_tokens": null,
+  "dropped_events": 0,
+  "dropped_reasons": {}
+}
+2026-11-30T06:29:26.273000+00:00 END RequestId: f731962b-87c2-4943-8aac-02559b2359c3
+2026-11-30T06:29:26.273000+00:00 REPORT RequestId: f731962b-87c2-4943-8aac-02559b2359c3  Duration: 6927.95 ms  Billed Duration: 6928 ms  Memory Size: 256 MB  Max Memory Used: 95 MB
+
+같은 기록에 있던 다른 요청 (비교용)
+2026-11-30T06:18:17.674 invalid_input   latency_ms 0     (빈 입력 400. 모델을 부르지 않음. Init Duration 125.81 ms)
+2026-11-30T06:18:34.178 SUCCEEDED       latency_ms 3870  (같은 실행 환경에서 모델을 처음 부른 요청)
+2026-11-30T06:27:26.671 SUCCEEDED       latency_ms 3830  (새 실행 환경의 첫 요청. Init Duration 106.34 ms)
+2026-11-30T06:27:51.631 SUCCEEDED       latency_ms 930   (바로 다음 요청)
+2026-11-30T06:28:47.131 SUCCEEDED       latency_ms 893
