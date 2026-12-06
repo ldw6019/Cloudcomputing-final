@@ -1,0 +1,10 @@
+실제 터미널 출력에서 옮긴 것이다 (2026-11-29, Windows PowerShell 5.1).
+배포된 주소(Lambda 버전 3)에 일부러 틀린 요청을 보낸 결과. 빈 공지는 Lambda의 입력 검증이 400으로 거절했고(모델을 부르지 않아 latency_ms가 0), API 키 없는 요청은 API Gateway가 403으로 막았다.
+======================================================================
+> Call " "
+400
+{"request_id": "14ac39d092ae44c489f0cdf030deca92", "prediction": null, "model_version": "extract-v3:e51d2b82bc89:apac.amazon.nova-lite-v1:0", "latency_ms": 0, "error": {"type": "invalid_input", "message": "input.text(공지 글)가 비어 있습니다."}}
+
+> Call "내일 오후 3시에 팀 회의" $false
+403
+{"message":"Forbidden"}

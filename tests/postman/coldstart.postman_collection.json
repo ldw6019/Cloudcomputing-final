@@ -1,0 +1,145 @@
+{
+  "info": {
+    "name": "coldstart-extract",
+    "description": "배포된 API 호출 시험. 가져온 뒤 컬렉션 변수 baseUrl과 apiKey만 채운다. apiKey는 이 파일에 넣어 커밋하지 않는다.",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "auth": {
+    "type": "apikey",
+    "apikey": [
+      { "key": "key", "value": "x-api-key", "type": "string" },
+      { "key": "value", "value": "{{apiKey}}", "type": "string" },
+      { "key": "in", "value": "header", "type": "string" }
+    ]
+  },
+  "event": [
+    {
+      "listen": "prerequest",
+      "script": {
+        "type": "text/javascript",
+        "exec": [
+          "// 한국 시간 기준 오늘 날짜",
+          "pm.collectionVariables.set('today', new Date(Date.now() + 9 * 3600 * 1000).toISOString().slice(0, 10));"
+        ]
+      }
+    }
+  ],
+  "variable": [
+    { "key": "baseUrl", "value": "https://1sfq6u79nf.execute-api.ap-northeast-2.amazonaws.com/prod" },
+    { "key": "apiKey", "value": "" },
+    { "key": "today", "value": "" },
+    { "key": "requestId", "value": "" }
+  ],
+  "item": [
+    {
+      "name": "1 정상 호출 (200)",
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('200', () => pm.response.to.have.status(200));",
+              "const body = pm.response.json();",
+              "pm.test('일정이 1건 이상', () => pm.expect(body.prediction.events.length).to.be.above(0));",
+              "pm.collectionVariables.set('requestId', body.request_id);"
+            ]
+          }
+        }
+      ],
+      "request": {
+        "method": "POST",
+        "header": [{ "key": "Content-Type", "value": "application/json" }],
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"input\": {\n    \"text\": \"다음 주 목요일 저녁 7시 상상관 301호에서 학과 간담회가 열립니다.\",\n    \"today\": \"{{today}}\"\n  }\n}"
+        },
+        "url": "{{baseUrl}}/extract"
+      }
+    },
+    {
+      "name": "2 결과 재조회 (200)",
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('200', () => pm.response.to.have.status(200));",
+              "pm.test('SUCCEEDED', () => pm.expect(pm.response.json().status).to.eql('SUCCEEDED'));"
+            ]
+          }
+        }
+      ],
+      "request": {
+        "method": "GET",
+        "url": "{{baseUrl}}/requests/{{requestId}}"
+      }
+    },
+    {
+      "name": "3 빈 공지 (400)",
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('400', () => pm.response.to.have.status(400));",
+              "pm.test('invalid_input', () => pm.expect(pm.response.json().error.type).to.eql('invalid_input'));"
+            ]
+          }
+        }
+      ],
+      "request": {
+        "method": "POST",
+        "header": [{ "key": "Content-Type", "value": "application/json" }],
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"input\": {\n    \"text\": \"\",\n    \"today\": \"{{today}}\"\n  }\n}"
+        },
+        "url": "{{baseUrl}}/extract"
+      }
+    },
+    {
+      "name": "4 API 키 없음 (403)",
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": ["pm.test('403', () => pm.response.to.have.status(403));"]
+          }
+        }
+      ],
+      "request": {
+        "auth": { "type": "noauth" },
+        "method": "POST",
+        "header": [{ "key": "Content-Type", "value": "application/json" }],
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"input\": {\n    \"text\": \"내일 오후 3시 회의\",\n    \"today\": \"{{today}}\"\n  }\n}"
+        },
+        "url": "{{baseUrl}}/extract"
+      }
+    },
+    {
+      "name": "5 없는 요청 조회 (404)",
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('404', () => pm.response.to.have.status(404));",
+              "pm.test('not_found', () => pm.expect(pm.response.json().error.type).to.eql('not_found'));"
+            ]
+          }
+        }
+      ],
+      "request": {
+        "method": "GET",
+        "url": "{{baseUrl}}/requests/no-such-request-0000"
+      }
+    }
+  ]
+}
