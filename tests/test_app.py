@@ -136,6 +136,13 @@ def test_body_that_is_not_json_is_400():
     assert out["statusCode"] == 400
 
 
+def test_body_that_is_not_valid_base64_is_400():
+    out = handler.lambda_handler({
+        "httpMethod": "POST", "resource": "/extract", "body": "!", "isBase64Encoded": True,
+    }, None)
+    assert out["statusCode"] == 400
+
+
 @pytest.mark.parametrize("kind,expected", [("timeout", 504), ("model_error", 502), ("model_format", 502)])
 def test_model_failure_is_recorded(monkeypatch, kind, expected):
     def fail(*a):
@@ -170,12 +177,24 @@ def test_unknown_request_id_is_404():
 
 
 # ---------- 결과 접근 권한 ----------
-def test_result_is_readable_only_with_the_key_that_made_it():
+def test_result_is_readable_only_with_the_key_that_made_it(capsys):
     post(body(request_id="mine"), key_id="key-a")
     assert get("mine", key_id="key-a")[0] == 200
     status, out = get("mine", key_id="key-b")
     assert status == 404 and out["error"]["type"] == "not_found"  # 없는 것과 똑같이 답한다
-    assert "prediction" not in out
+    assert out["prediction"] is None and out["model_version"] is None and out["latency_ms"] >= 0
+    log = json.loads(capsys.readouterr().out.splitlines()[-1])
+    assert log["method"] == "GET" and log["http_status"] == 404 and log["request_id"] == "mine"
+
+
+def test_gateway_request_without_key_identity_is_rejected(monkeypatch):
+    monkeypatch.setattr(handler, "call_model", lambda *a: pytest.fail("모델을 부르면 안 된다"))
+    out = handler.lambda_handler({
+        "httpMethod": "POST", "resource": "/extract", "requestContext": {"apiId": "test-api"},
+        "body": json.dumps(body()),
+    }, None)
+    assert out["statusCode"] == 403
+    assert not handler.STORE.items
 
 
 def test_other_key_cannot_replay_a_request_id(monkeypatch):
@@ -227,6 +246,7 @@ def test_event_without_evidence_in_notice_is_dropped():
     ("12월 3일(목) 14시 중간발표", "2026-12-04", TODAY, "date_mismatch"),
     ("접수 기간 12월 15일부터 17일까지", "2026-12-17", TODAY, None),
     ("2026-12-11까지 서류 제출", "2026-12-12", TODAY, "date_mismatch"),
+    ("2027-12-11까지 서류 제출", "2026-12-11", TODAY, "date_mismatch"),
     # 연도: 오늘 기준 1년 안
     ("1월 5일 오전 10시 신년 하례회", "2027-01-05", "2026-12-28", None),
     ("1월 5일 오전 10시 신년 하례회", "2026-01-05", "2026-12-28", "date_range"),
@@ -246,6 +266,9 @@ def test_event_without_evidence_in_notice_is_dropped():
     # 상대 날짜: 오늘·내일·모레
     ("내일 오후 3시에 팀 회의", "2026-11-24", TODAY, None),
     ("내일 오후 3시에 팀 회의", "2026-11-25", TODAY, "relative"),
+    ("내일 화요일에 팀 회의", "2026-11-24", TODAY, None),
+    ("내일 화요일에 팀 회의", "2026-12-01", TODAY, "relative"),
+    ("모레(수) 팀 회의", "2026-12-02", TODAY, "relative"),
     ("모레 낮 12시 멘토링 첫 모임", "2026-11-25", TODAY, None),
     ("오늘 자정까지 설문 제출", "2026-11-24", TODAY, "relative"),
     # 검산할 수 없는 표현은 그대로 둔다
@@ -277,7 +300,9 @@ def test_eval_answers_pass_the_checks():
     ("대표번호 1588-1234", "1588-1234", "[전화]"),
     ("대표번호 1544-1234", "1544-1234", "[전화]"),
     ("메일 someone@example.com 으로", "someone@example.com", "[메일]"),
+    ("메일 20261203@example.com 으로", "20261203", "[메일]"),
     ("신청 https://example.com/apply?id=3", "example.com", "[링크]"),
+    ("신청 20261203.example.com/apply", "20261203", "[링크]"),
     ("계좌 110-123-456789 입금", "110-123-456789", "[번호]"),
     ("학번 20261234 제출", "20261234", "[번호]"),
     ("학번 2293081 제출", "2293081", "[번호]"),

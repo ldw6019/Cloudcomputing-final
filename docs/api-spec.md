@@ -32,7 +32,7 @@ API 키는 사람을 확인하는 수단이 아니다. 키 하나를 여러 사�
 | `latency_ms` | 요청 처리 시간 |
 | `error` | 성공하면 null, 실패하면 `type`과 `message` |
 
-처리 순서: 입력 검증 → 개인정보 마스킹(전화·메일·링크·긴 번호. 날짜와 시각 표기는 남긴다) → 모델 호출 → 결과 검사 → 기록.
+처리 순서: 입력 검증 → 개인정보 마스킹(전화·메일·링크·긴 번호. 날짜와 시각 표기는 남긴다) → `RECEIVED` 기록 → 모델 호출 → 결과 검사 → 결과와 최종 상태 기록.
 
 ### 결과 검사
 모델 출력은 두 단계로 검사한다. 통과하지 못한 일정은 응답에서 빼고, 이유별 개수를 로그(`dropped_reasons`)에 남긴다.
@@ -42,29 +42,31 @@ API 키는 사람을 확인하는 수단이 아니다. 키 하나를 여러 사�
 | 형식 검증 | 값의 모양이 약속과 같은가 | 응답 전체가 JSON 스키마와 같은가 (모델에게 도구 호출로 이 모양을 요구하고 서버에서 다시 확인) | 요청 전체가 `502 model_format` |
 | | | 일정마다 제목·근거가 있고 `date`가 실제 달력 날짜인가 | 그 일정을 버림 (`format`) |
 | | | `start`·`end`가 `HH:MM`인가, 끝이 시작보다 늦은가 | 그 칸만 null |
-| 의미 검증 | 값이 공지 내용, 오늘 날짜와 맞는가 | `evidence`가 공지에 글자 그대로 있는가 | 버림 (`evidence`) |
+| 의미 검증 | 값이 공지 내용, 오늘 날짜와 맞는가 | 공백을 정리한 `evidence` 구절이 마스킹된 공지에 있는가 | 버림 (`evidence`) |
 | | | 날짜가 오늘보다 한 달 넘게 앞이거나 1년 넘게 뒤가 아닌가 (연도를 잘못 잡은 경우) | 버림 (`date_range`) |
-| | | 근거에 "12월 3일", "2026-12-03"처럼 날짜가 적혀 있으면 월·일이 같은가 | 버림 (`date_mismatch`) |
+| | | 근거에 `12월 3일`이 있으면 월·일, `2026-12-03`처럼 숫자 연·월·일이 함께 있으면 세 값이 같은가 | 버림 (`date_mismatch`) |
 | | | 근거에 요일이 하나 적혀 있으면 그 요일인가. "이번 주"·"다음 주"가 있으면 그 주(월~일)인가 | 버림 (`weekday`) |
-| | | 근거에 "오늘"·"내일"·"모레"만 있으면 오늘에서 0·1·2일 뒤인가 | 버림 (`relative`) |
+| | | 상대 날짜가 단독으로 나오거나 `내일 화요일`·`모레(수)`처럼 한 요일과 붙어 있으면 기준일에서 0·1·2일 뒤인가 | 버림 (`relative`) |
 
 의미 검증의 날짜 항목은 모델이 계산한 날짜를 코드로 다시 계산해 보는 검산이다. 코드로 계산할 수 있는 표현만 검산하고, "다음 달 첫 화요일" 같은 표현은 요일까지만 확인한다. 검산할 수 없는 표현의 정확도는 평가 세트로 잰다([model/README.md](../model/README.md)).
 
 ## GET /requests/{request_id}
-저장된 상태(`RECEIVED`, `SUCCEEDED`, `FAILED`)와 결과를 다시 조회한다. 그 기록을 만든 API 키로만 조회된다. 응답에는 `status`, `prediction`, `model_version`, `latency_ms`, `created_at`, `error`가 들어 있다. 기록은 7일 뒤 삭제된다.
+저장된 상태(`RECEIVED`, `SUCCEEDED`, `FAILED`)와 결과를 다시 조회한다. 그 기록을 만든 API 키로만 조회된다. 응답에는 `status`, `prediction`, `model_version`, `latency_ms`, `created_at`, `error`가 들어 있다. 저장된 실패 기록을 읽는 GET 자체는 200이다. 진행 중에는 저장된 `model_version`, `latency_ms`가 아직 없을 수 있다. 기록의 TTL 만료 시점은 생성 후 7일이며 DynamoDB가 백그라운드에서 삭제한다.
 
 ## 오류 코드
 
 | HTTP | `error.type` | 언제 |
 |---|---|---|
 | 400 | `invalid_input` | JSON이 아님, 빈 공지, 1,500자 초과, `today` 형식 오류, `max_events` 범위 밖. 모델을 부르지 않는다 |
-| 403 | | API 키 없음·틀림 (API Gateway가 응답) |
+| 403 | Gateway 응답 유형(예: `INVALID_API_KEY`) | API 키 없음·틀림 (API Gateway가 응답) |
 | 404 | `not_found` | 없는 `request_id` 조회. 다른 API 키가 만든 기록도 똑같이 답한다 |
 | 409 | `in_progress` | 같은 `request_id`를 처리하는 중 |
 | 409 | `conflict` | 다른 API 키가 이미 쓴 `request_id`로 요청함. 저장된 결과를 돌려주지 않는다 |
-| 429 | | 사용량 한도 초과 (API Gateway가 응답) |
+| 429 | `THROTTLED` 또는 `QUOTA_EXCEEDED` | 사용량 한도 초과 (API Gateway가 응답) |
 | 502 | `model_error`, `model_format` | 모델 호출 실패(권한 없음, 호출 한도 초과 포함), 형식이 맞지 않는 출력 |
-| 504 | `timeout` | 모델 응답이 15초를 넘김 |
+| 504 | `timeout` | Bedrock SDK 연결·읽기 시간 초과 또는 Bedrock의 모델 시간 초과 |
+
+Gateway에서 종료된 응답의 `request_id`는 Gateway 확장 요청 ID다. 이 단계의 `prediction`, `model_version`, `latency_ms`는 `null`이며, Lambda 로그나 DB 항목은 생성되지 않는다. Lambda의 접근 거절 응답에는 다른 키의 모델·결과 정보가 포함되지 않는다.
 
 ## 호출 예시
-TODO: 배포 후 실제 정상·오류 호출 결과를 붙인다.
+배포 뒤 [12~13주차 통합 시험](week12-13-aws.md)에서 정상 POST·GET과 오류 결과를 기록한다.

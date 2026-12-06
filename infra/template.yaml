@@ -24,6 +24,19 @@ Resources:
     Type: AWS::Serverless::Api
     Properties:
       StageName: prod
+      GatewayResponses:
+        DEFAULT_4XX:
+          ResponseTemplates:
+            application/json: >-
+              {"request_id":"$context.extendedRequestId","prediction":null,
+              "model_version":null,"latency_ms":null,
+              "error":{"type":"$context.error.responseType","message":"API Gateway rejected the request."}}
+        DEFAULT_5XX:
+          ResponseTemplates:
+            application/json: >-
+              {"request_id":"$context.extendedRequestId","prediction":null,
+              "model_version":null,"latency_ms":null,
+              "error":{"type":"$context.error.responseType","message":"API Gateway could not complete the request."}}
       Auth:
         ApiKeyRequired: true
         UsagePlan:
@@ -35,6 +48,43 @@ Resources:
             RateLimit: 2
             BurstLimit: 5
 
+  ExtractExecutionRole:
+    Type: AWS::IAM::Role
+    Properties:
+      AssumeRolePolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Effect: Allow
+            Principal:
+              Service: lambda.amazonaws.com
+            Action: sts:AssumeRole
+      Policies:
+        - PolicyName: ExtractRuntimeAccess
+          PolicyDocument:
+            Version: "2012-10-17"
+            Statement:
+              - Effect: Allow
+                Action:
+                  - dynamodb:PutItem
+                  - dynamodb:GetItem
+                  - dynamodb:UpdateItem
+                Resource: !GetAtt RequestTable.Arn
+              - Effect: Allow
+                Action: bedrock:InvokeModel
+                Resource: !Sub arn:aws:bedrock:${AWS::Region}:${AWS::AccountId}:inference-profile/${ModelId}
+              # APAC 프로필을 경유하는 Nova Lite 호출만 허용한다.
+              - Effect: Allow
+                Action: bedrock:InvokeModel
+                Resource: arn:aws:bedrock:*::foundation-model/amazon.nova-lite-v1:0
+                Condition:
+                  StringEquals:
+                    bedrock:InferenceProfileArn: !Sub arn:aws:bedrock:${AWS::Region}:${AWS::AccountId}:inference-profile/${ModelId}
+              - Effect: Allow
+                Action:
+                  - logs:CreateLogStream
+                  - logs:PutLogEvents
+                Resource: !Sub arn:${AWS::Partition}:logs:${AWS::Region}:${AWS::AccountId}:log-group:${ExtractLogGroup}:log-stream:*
+
   # 2. AI 실행부
   ExtractFunction:
     Type: AWS::Serverless::Function
@@ -42,29 +92,14 @@ Resources:
       CodeUri: ../app/
       Handler: handler.lambda_handler
       AutoPublishAlias: live  # 배포할 때마다 번호가 붙은 Lambda 버전을 만든다
+      AutoPublishAliasAllProperties: true
+      Role: !GetAtt ExtractExecutionRole.Arn
+      LoggingConfig:
+        LogGroup: !Ref ExtractLogGroup
       Environment:
         Variables:
           TABLE_NAME: !Ref RequestTable
           MODEL_ID: !Ref ModelId
-      Policies:  # 실행 역할: 이 테이블과 이 모델만
-        - Statement:
-            - Effect: Allow
-              Action:
-                - dynamodb:PutItem
-                - dynamodb:GetItem
-                - dynamodb:UpdateItem
-              Resource: !GetAtt RequestTable.Arn
-            # 추론 프로필은 요청을 아시아·태평양의 여러 리전으로 나눠 보낸다.
-            # 그래서 프로필 하나와, 그 프로필을 거친 Nova Lite 호출만 허용한다.
-            - Effect: Allow
-              Action: bedrock:InvokeModel
-              Resource: !Sub arn:aws:bedrock:${AWS::Region}:${AWS::AccountId}:inference-profile/${ModelId}
-            - Effect: Allow
-              Action: bedrock:InvokeModel
-              Resource: arn:aws:bedrock:*::foundation-model/amazon.nova-lite-v1:0  # 모델을 바꾸면 이 줄도 바꾼다
-              Condition:
-                StringLike:
-                  bedrock:InferenceProfileArn: !Sub arn:aws:bedrock:${AWS::Region}:${AWS::AccountId}:inference-profile/${ModelId}
       Events:
         Extract:
           Type: Api
@@ -103,7 +138,7 @@ Resources:
     DeletionPolicy: Delete
     UpdateReplacePolicy: Delete
     Properties:
-      LogGroupName: !Sub /aws/lambda/${ExtractFunction}
+      LogGroupName: !Sub /coldstart/${AWS::StackName}/extract
       RetentionInDays: 14
 
   # 5. 사용자 정의 지표: 요청 로그 한 줄에서 성공 수, 실패 수, 처리 시간을 뽑는다
@@ -129,7 +164,7 @@ Resources:
     Type: AWS::Logs::MetricFilter
     Properties:
       LogGroupName: !Ref ExtractLogGroup
-      FilterPattern: "{ $.latency_ms >= 0 }"
+      FilterPattern: '{ ($.method = "POST") && ($.status = "SUCCEEDED") && ($.latency_ms >= 0) }'
       MetricTransformations:
         - MetricNamespace: ColdstartExtract
           MetricName: latency_ms
@@ -146,6 +181,8 @@ Outputs:
     Value: !Ref RequestTable
   FunctionName:
     Value: !Ref ExtractFunction
-  FunctionVersion:
-    Description: 이번 배포로 만들어진 Lambda 버전
-    Value: !GetAtt ExtractFunction.Version.Version
+  FunctionVersionArn:
+    Description: 이번 배포로 만들어진 Lambda 버전 ARN
+    Value: !Ref ExtractFunction.Version
+  LogGroupName:
+    Value: !Ref ExtractLogGroup
