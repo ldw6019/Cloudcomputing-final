@@ -27,7 +27,8 @@ class DynamoStore:
         )
 
     def get(self, request_id):
-        return self.table.get_item(Key={"request_id": request_id}).get("Item")
+        # POST가 끝난 직후 조회하거나, 조건부 쓰기 실패 직후 기존 기록을 읽는다.
+        return self.table.get_item(Key={"request_id": request_id}, ConsistentRead=True).get("Item")
 
 
 class MemoryStore:

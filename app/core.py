@@ -43,13 +43,17 @@ _DATE = re.compile(r"^\d{4}-\d{2}-\d{2}$")
 _REQUEST_ID = re.compile(r"^[A-Za-z0-9_-]{1,64}$")
 
 
+def valid_request_id(value):
+    return isinstance(value, str) and _REQUEST_ID.fullmatch(value) is not None
+
+
 def validate(body):
     """요청 본문을 확인하고 (request_id 또는 None, text, today, max_events)를 돌려준다."""
     if not isinstance(body, dict):
         raise InputError("본문은 JSON 객체여야 합니다.")
 
     request_id = body.get("request_id")
-    if request_id is not None and not (isinstance(request_id, str) and _REQUEST_ID.match(request_id)):
+    if request_id is not None and not valid_request_id(request_id):
         raise InputError("request_id는 영문·숫자·-·_ 64자 이하여야 합니다.")
 
     data = body.get("input")
@@ -86,10 +90,12 @@ def _is_date(value):
 
 # ---------- 2. 개인정보 마스킹 ----------
 _A = re.ASCII
-_SCRUB_RULES = [
+_CONTACT_RULES = [
     (re.compile(r"[\w.+-]+@[\w-]+(?:\.[\w-]+)+", _A), "[메일]"),
     (re.compile(r"https?://\S+|www\.\S+", re.IGNORECASE), "[링크]"),
     (re.compile(r"\b(?:[a-z0-9-]+\.)+[a-z]{2,}(?:/\S*)?", re.IGNORECASE | _A), "[링크]"),
+]
+_PHONE_RULES = [
     (re.compile(r"\+?82[-.\s]?\(?0?1\d\)?[-.\s]?\d{3,4}[-.\s]?\d{4}", _A), "[전화]"),
     (re.compile(r"(?<![\d-])\(?0\d{1,2}\)?[-.\s]?\d{3,4}[-.\s]?\d{4}(?![\d-])", _A), "[전화]"),
     (re.compile(r"(?<![\d-])1[5-9]\d{2}-\d{4}(?![\d-])", _A), "[전화]"),
@@ -128,6 +134,10 @@ def scrub(text):
     out = unicodedata.normalize("NFKC", text)  # 전각 숫자·문자도 같게 본다
     out = _PRIVATE_USE.sub("", out)  # 아래에서 자리표시로 쓰는 문자
 
+    # 이메일과 링크 안의 날짜처럼 보이는 숫자도 연락처의 일부로 함께 가린다.
+    for pattern, label in _CONTACT_RULES:
+        out = pattern.sub(lambda m, label=label: m.group() if _NUMERIC_DOTS.match(m.group()) else label, out)
+
     kept = []
 
     def keep(check):
@@ -141,8 +151,8 @@ def scrub(text):
     out = _KEEP_DATE.sub(keep(_is_schedule_date), out)
     out = _KEEP_TIME.sub(keep(_is_schedule_time), out)
 
-    for pattern, label in _SCRUB_RULES:
-        out = pattern.sub(lambda m, label=label: m.group() if _NUMERIC_DOTS.match(m.group()) else label, out)
+    for pattern, label in _PHONE_RULES:
+        out = pattern.sub(label, out)
     # 하이픈으로 이은 번호 중 숫자가 9자리 이상이면 계좌번호로 본다
     out = _DASHED_NUMBER.sub(lambda m: "[번호]" if sum(c.isdigit() for c in m.group()) >= 9 else m.group(), out)
     out = _LONG_NUMBER.sub("[번호]", out)
@@ -309,12 +319,12 @@ def check_meaning(event, source, base):
     if gap < -PAST_SLACK_DAYS or (gap > FUTURE_LIMIT_DAYS and day.year not in written_years):
         return "date_range"
 
-    # 적힌 날짜: 월·일이 근거에 적힌 것과 같아야 한다
+    # 연·월·일이 함께 적혔다면 셋을 비교하고, 연도 없는 표기는 월·일을 비교한다.
     months = {int(m) for m in _MONTH.findall(evidence)}
     days = {int(d) for d in _DAY_OF_MONTH.findall(evidence)}
-    written = {(int(m), int(d)) for _, m, d in _FULL_DATE.findall(evidence)}
+    written = {(int(y), int(m), int(d)) for y, m, d in _FULL_DATE.findall(evidence)}
     if written or (months and days):
-        if (day.month, day.day) in written or (day.month in months and day.day in days):
+        if (day.year, day.month, day.day) in written or (day.month in months and day.day in days):
             return None
         return "date_mismatch"
 
@@ -329,6 +339,11 @@ def check_meaning(event, source, base):
             return None if weeks == 1 else "weekday"
         if _THIS_WEEK.search(evidence):
             return None if weeks == 0 else "weekday"
+        # "내일 화요일"처럼 날짜와 요일이 붙어 있으면 같은 요일인 다른 주도 제외한다.
+        offsets = {offset for pattern, offset in _OFFSET_WORDS for match in pattern.finditer(evidence)
+                   if _WEEKDAY.match(evidence[match.end():].lstrip(" ,"))}
+        if len(offsets) == 1 and gap not in offsets:
+            return "relative"
         return None
 
     # 상대 날짜 2: 날짜도 요일도 없이 "내일"·"모레"만 있으면 오늘에서 센 날이어야 한다

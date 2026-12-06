@@ -5,7 +5,10 @@
 `.txt` 파일은 실제 터미널 출력에서 옮긴 것이다. 계정 ID와 API 키 값만 가렸고 나머지는 고치지 않았다.
 `.png` 파일은 콘솔 화면에서 주소창과 계정 표시줄을 잘라 낸 것이고, 화면 안에 계정 ID가 있으면 그 자리만 가렸다.
 
-올리기 전에 가린다: 계정 ID, 액세스 키, 개인 이메일, 실제 개인정보.
+올리기 전에 가린다: 계정 ID, 액세스 키, API Gateway 키 값, 개인 이메일, 실제 개인정보.
+
+13주차는 [AWS 실습 안내](../week12-13-aws.md)의 통합 시험을 실행해 결과 JSON을 여기에 남기고,
+같은 요청 ID의 DB 항목·로그 캡처와 연결한다.
 
 ## 매주 남길 것
 매주 한 번 전체 요청 흐름을 실제로 실행하고, 성공 화면 1장과 오류 기록 1장을 남긴다.
@@ -13,24 +16,25 @@
 | 주차 | 실행한 날 | 성공 화면 | 오류 기록 |
 |---|---|---|---|
 | 13 | 2026-11-25 (첫 배포), 2026-11-29 (정상·오류 호출) | `20261129_정상호출_extract-v3.txt`, `20261129_정상호출_터미널.png` (200, 날짜·시각·장소 맞음), `20261125_3_2차배포_extract-v2_응답.txt` | `20261129_오류호출_400_403.txt`, `20261129_오류호출_터미널.png` (400, 403), `20261125_2_첫호출_extract-v1_응답과_로그.txt` (일정 0건, 로그에서 원인 확인) |
-| 14 | 2026-11-30, 2026-12-04 | 같은 날 로그의 정상 요청 4건 (`20261130_502_모델오류_응답과_로그.txt`의 비교용 줄). `20261204_postman_실행결과.png` (Postman으로 정상 200 → 재조회 200 `SUCCEEDED`, 4,422ms) | `20261130_502_모델오류_응답과_로그.txt` (502, 로그 `error_detail`: `ModelErrorException`), 같은 로그의 400 요청. `20261204_postman_실행결과.png` (400, 403, 404) |
+| 13 | 2026-11-29 (팀 배포본 통합 시험) | [API 재조회 200](20261129_api_get_same_key_200.png), [DynamoDB 항목](20261129_dynamodb_success.png), [성공 로그](20261129_cloudwatch_success_log.png) | [API 400·403](20261129_api_400_403.png), [입력 검증 실패 로그](20261129_cloudwatch_invalid_input_log.png) |
+| 14 | 2026-11-30, 2026-12-04, 2026-12-06 | 같은 날 로그의 정상 요청 4건 (`20261130_502_모델오류_응답과_로그.txt`의 비교용 줄). `20261204_postman_실행결과.png` (Postman으로 정상 200 → 재조회 200 `SUCCEEDED`, 4,422ms). [Postman 정상 호출 200](20261206_postman_extract_200.png) (12/6) | `20261130_502_모델오류_응답과_로그.txt` (502, 로그 `error_detail`: `ModelErrorException`), 같은 로그의 400 요청. `20261204_postman_실행결과.png` (400, 403, 404) |
 | 15 | TODO | | |
 
 ## 최종 제출용 목록
 | 무엇을 증명하는가 | 찍을 화면 | 파일 |
 |---|---|---|
-| 정상 요청 | 호출과 응답 (`request_id`, `model_version`, `latency_ms`가 보이게) | `20261129_정상호출_extract-v3.txt` (배포된 버전 3, 날짜·시각·장소 모두 맞음), `20261129_정상호출_터미널.png` (같은 날 저녁에 다시 부른 화면. `request_id` `72a09c3c…`, 3,766ms) |
-| 저장 결과 재확인 | `GET /requests/{request_id}` 응답, DynamoDB 항목 | `20261129_dynamodb_항목.png` (정상 호출 `6781b17d…`의 항목. 가린 글, 결과, 상태, 버전, 요청한 키의 ID, 삭제 예정 시각). `20261204_postman_실행결과.png` (Postman에서 방금 만든 요청을 `GET`으로 다시 조회 → 200, `SUCCEEDED`, 79ms) |
-| 잘못된 입력 | 빈 공지 → 400 | `20261129_오류호출_400_403.txt`, `20261129_오류호출_터미널.png` |
-| 인증 | 키 없는 호출 → 403 | `20261129_오류호출_400_403.txt`, `20261129_오류호출_터미널.png`, `20261204_postman_실행결과.png` |
-| 결과 접근 범위 | 다른 API 키로 `GET /requests/{request_id}` → 404 | 없는 `request_id` 조회 → 404 `not_found`는 `20261204_postman_실행결과.png`. 다른 키로 조회하는 것은 키가 하나뿐이라 TODO (코드는 로컬 시험으로 확인) |
+| 정상 요청 | 호출과 응답 (`request_id`, `model_version`, `latency_ms`가 보이게) | `20261129_정상호출_extract-v3.txt` (배포된 버전 3, 날짜·시각·장소 모두 맞음), `20261129_정상호출_터미널.png` (같은 날 저녁에 다시 부른 화면. `request_id` `72a09c3c…`, 3,766ms), [Postman 정상 호출 200](20261206_postman_extract_200.png) |
+| 저장 결과 재확인 | `GET /requests/{request_id}` 응답, DynamoDB 항목 | `20261129_dynamodb_항목.png` (정상 호출 `6781b17d…`의 항목. 가린 글, 결과, 상태, 버전, 요청한 키의 ID, 삭제 예정 시각), [DynamoDB](20261129_dynamodb_success.png), [같은 키로 200](20261129_api_get_same_key_200.png), `20261204_postman_실행결과.png` (Postman에서 방금 만든 요청을 `GET`으로 다시 조회 → 200, `SUCCEEDED`, 79ms) |
+| 잘못된 입력 | 빈 공지 → 400 | `20261129_오류호출_400_403.txt`, `20261129_오류호출_터미널.png`, [API 응답](20261129_api_400_403.png), [같은 요청의 `FAILED` 로그](20261129_cloudwatch_invalid_input_log.png) |
+| 인증 | 키 없는 호출 → 403 | `20261129_오류호출_400_403.txt`, `20261129_오류호출_터미널.png`, [API 응답](20261129_api_400_403.png), `20261204_postman_실행결과.png` |
+| 결과 접근 범위 | 다른 API 키로 `GET /requests/{request_id}` → 404 | 없는 `request_id` 조회 → 404 `not_found`는 `20261204_postman_실행결과.png`. 다른 키로 조회하는 것은 두 번째 키를 만든 뒤 확인 (TODO, 코드는 로컬 시험으로 확인) |
 | 결과 검사 | 로그의 `dropped_reasons` (형식·의미 검증에서 버린 이유) | `20261125_2_첫호출_extract-v1_응답과_로그.txt` (`weekday` 1) |
-| 외부 서비스 실패 | 모델 호출이 실패한 요청 → 502, 로그의 `error_type`과 `error_detail` | `20261130_502_모델오류_응답과_로그.txt` (2026-11-30. 일부러 만든 것이 아니라 실제로 난 실패: Bedrock `ModelErrorException`, 6,916ms) |
+| 외부 서비스 실패 | 모델 호출이 실패한 요청 → 502, 로그의 `error_type`과 `error_detail` | `20261130_502_모델오류_응답과_로그.txt` (2026-11-30. 일부러 만든 것이 아니라 실제로 난 실패: Bedrock `ModelErrorException`, 6,916ms). 504는 로컬 모의 시험 |
 | 공지 속 지시문 | 지시를 따르지 않은 응답 | TODO |
-| 로그 | `request_id`로 찾은 로그 한 줄 | `20261129_로그_request_id_검색.png` (CloudWatch에서 검색해 찾은 같은 요청의 한 줄, Lambda 버전 3), `20261125_2_첫호출_extract-v1_응답과_로그.txt` |
-| 지표 | `success_count`, `error_count`, `latency_ms` 그래프 | TODO |
-| 권한 | Lambda 실행 역할의 정책, 팀원 IAM 사용자 권한 | `20261129_lambda_실행역할_정책.png` (테이블 하나와 추론 프로필 하나. 계정 ID는 가림), `20261125_iam_사용자.png` |
-| 비용 | Billing 화면 (Bedrock 포함) | `20261129_예산.png` (예산 5달러 대비 11월 누적 0.01달러). 서비스별 요금 화면은 TODO |
+| 로그 | `request_id`로 찾은 로그 한 줄 | `20261129_로그_request_id_검색.png` (CloudWatch에서 검색해 찾은 같은 요청의 한 줄, Lambda 버전 3), [성공 로그](20261129_cloudwatch_success_log.png), [입력 검증 실패 로그](20261129_cloudwatch_invalid_input_log.png), `20261125_2_첫호출_extract-v1_응답과_로그.txt` |
+| 지표 | `success_count`, `error_count`, `latency_ms` 그래프 | [성공·오류 건수](20261129_cloudwatch_success_error_counts.png), [지연 시간](20261129_cloudwatch_latency.png) |
+| 권한 | Lambda 실행 역할의 정책, 팀원 IAM 사용자 권한 | `20261129_lambda_실행역할_정책.png` (테이블 하나와 추론 프로필 하나. 계정 ID는 가림), [Lambda 실행 역할의 DynamoDB·Bedrock 정책](20261129_lambda_execution_role.png), `20261125_iam_사용자.png` |
+| 비용 | Billing 화면 (Bedrock 포함), $5 예산 알림 | `20261129_예산.png` (예산 5달러 대비 11월 누적 0.01달러, 예상 0.02달러. 이때 알림 이메일 인증 0/1). 성공 요청 1건의 토큰 수는 [성공 로그](20261129_cloudwatch_success_log.png) (입력 2,369, 출력 100, 3,773ms). 서비스별 요금 화면은 TODO |
 | 배포 | `sam deploy` 출력, Lambda 버전 | `20261125_1_첫배포_sam_deploy.txt` (버전 1), `20261125_3_2차배포_extract-v2_응답.txt` (버전 2), `20261125_5_3차배포_extract-v3.txt` (버전 3), `20261125_cloudformation_리소스.png` (자원 17개) |
 | 재현 | 삭제 후 다시 배포한 출력 | TODO |
 | 자원 정리 | `sam delete` 출력, 삭제 뒤 콘솔 | TODO |

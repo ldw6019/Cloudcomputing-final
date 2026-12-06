@@ -8,13 +8,12 @@
 | API Gateway (REST) | 스테이지 `prod`, 모든 요청에 API 키 필요, 사용량 계획(초당 2회, 하루 200회) |
 | Lambda | Python 3.14, 256MB, 20초, 코드 `../app/`. 실행 역할은 테이블 하나와 Bedrock 추론 프로필 하나만 쓸 수 있다 |
 | DynamoDB | `extract_requests`, 요청당 과금, TTL 속성 `expires_at` |
-| CloudWatch Logs | Lambda 로그 그룹, 14일 보관 |
-
+| CloudWatch Logs | `/coldstart/<스택 이름>/extract`, 14일 보관. Lambda 역할은 이 로그 그룹의 스트림에만 쓴다 |
 | 로그 지표 필터 3개 | `success_count`, `error_count`, `latency_ms` (네임스페이스 `ColdstartExtract`) |
 
 파라미터: `ModelId`(기본 `apac.amazon.nova-lite-v1:0`), `DailyQuota`(기본 200).
 
-외부 의존성: Lambda가 Amazon Bedrock(Converse API)을 부른다. 15초 안에 답이 없으면 504, 호출이 실패하면 502로 답한다. 추가로 설치하는 패키지는 없다(boto3는 Lambda 런타임에 있다).
+모델 호출: Lambda가 Amazon Bedrock(Converse API)을 부른다. SDK 연결·읽기 시간 초과는 504, 모델 호출 실패는 502로 답한다. 추가로 설치하는 패키지는 없다(boto3는 Lambda 런타임에 있다).
 배포할 때마다 번호가 붙은 Lambda 버전이 만들어지고(`live` 별칭), 그 번호가 요청 로그의 `function_version`에 남는다.
 
 ## 배포 순서
@@ -25,7 +24,7 @@
 
 배포 전에 콘솔의 Bedrock 플레이그라운드에서 Amazon Nova Lite를 한 번 불러, 계정에서 모델을 쓸 수 있는지 확인한다.
 
-외부 서비스 실패를 일부러 만들 때: `sam deploy --parameter-overrides ModelId=apac.amazon.nova-lite-v9:9`처럼 없는 모델 ID로 배포하고 호출하면 502가 나온다. 확인한 뒤 `sam deploy --parameter-overrides ModelId=apac.amazon.nova-lite-v1:0`으로 되돌린다.
+배포 출력의 `LogGroupName`으로 로그를 찾고, `FunctionVersionArn` 끝 번호를 로그의 `function_version`과 대조한다. 모델 실패·시간 초과 응답은 로컬 모의 시험으로 재현할 수 있다.
 
 다른 모델로 바꿀 때는 `ModelId`와 함께 템플릿의 `foundation-model/...` 줄도 바꾼다.
 
@@ -46,4 +45,4 @@
 | Invoke URL | `https://1sfq6u79nf.execute-api.ap-northeast-2.amazonaws.com/prod` (스택을 지웠다 다시 만들면 바뀐다. API 키가 있어야 호출된다) |
 | 실행 역할 ARN | TODO: 배포 후 (계정 ID는 가린다) |
 
-삭제 순서는 [../docs/operations.md](../docs/operations.md)에 있다.
+콘솔에서 각 리소스를 확인하는 순서는 [12~13주차 실습 안내](../docs/week12-13-aws.md), 삭제 순서는 [운영 문서](../docs/operations.md)에 있다.

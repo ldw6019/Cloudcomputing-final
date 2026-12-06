@@ -36,11 +36,20 @@ def lambda_handler(event, context):
     FUNCTION_VERSION = getattr(context, "function_version", None)
     method = event.get("httpMethod")
     resource = event.get("resource")
+    request_context = event.get("requestContext") or {}
+    if request_context.get("apiId") and not caller_of(event):
+        request_id = new_id()
+        version = core.model_version(MODEL_ID)
+        write_log(request_id, "REJECTED", version, "invalid_api_key", 0, method=method, http_status=403)
+        return error_response(403, request_id, version, 0, "invalid_api_key", "API 키를 확인할 수 없습니다.")
     if method == "POST" and resource == "/extract":
         return extract(event)
     if method == "GET" and resource == "/requests/{request_id}":
         return lookup(event)
-    return respond(404, {"error": {"type": "not_found", "message": "없는 경로입니다."}})
+    request_id = new_id()
+    version = core.model_version(MODEL_ID)
+    write_log(request_id, "REJECTED", version, "not_found", 0, method=method, http_status=404)
+    return error_response(404, request_id, version, 0, "not_found", "없는 경로입니다.")
 
 
 # ---------- POST /extract ----------
@@ -59,8 +68,10 @@ def extract(event):
             else:
                 fields["result"] = json.dumps(events, ensure_ascii=False)
             get_store().finish(request_id, fields)
-        write_log(request_id, status, version, error_type, latency_ms, usage, dropped, detail)
-        return respond(STATUS_BY_ERROR.get(error_type, 502) if error_type else 200, {
+        http_status = STATUS_BY_ERROR.get(error_type, 502) if error_type else 200
+        write_log(request_id, status, version, error_type, latency_ms, usage, dropped, detail,
+                  method="POST", http_status=http_status)
+        return respond(http_status, {
             "request_id": request_id,
             "prediction": None if error_type else {"events": events},
             "model_version": version,
@@ -115,27 +126,38 @@ def extract(event):
 
 def replay(request_id, started, caller):
     """이미 처리한 request_id면 모델을 다시 부르지 않고 저장된 결과를 돌려준다."""
-    item = get_store().get(request_id) or {}
+    item = get_store().get(request_id)
+    latency_ms = int((time.monotonic() - started) * 1000)
+    if not item:
+        write_log(request_id, "REJECTED", None, "in_progress", latency_ms, method="POST", http_status=409)
+        return error_response(409, request_id, None, latency_ms, "in_progress", "요청 상태가 바뀌었습니다. 다시 시도해 주세요.")
     if not owns(item, caller):
-        write_log(request_id, "REJECTED", None, "conflict", int((time.monotonic() - started) * 1000))
-        return respond(409, {"request_id": request_id, "prediction": None, "error": {
-            "type": "conflict", "message": "다른 API 키가 이미 쓴 request_id입니다."}})
+        write_log(request_id, "REJECTED", None, "conflict", latency_ms, method="POST", http_status=409)
+        return error_response(409, request_id, None, latency_ms, "conflict", "다른 API 키가 이미 쓴 request_id입니다.")
     status, body = stored_view(request_id, item)
     if item.get("status") == "RECEIVED":
         status, body["error"] = 409, {"type": "in_progress", "message": "같은 request_id를 처리하는 중입니다."}
-    write_log(request_id, "REPLAYED", item.get("model_version"), None, int((time.monotonic() - started) * 1000))
+    error_type = body["error"]["type"] if body["error"] else None
+    write_log(request_id, "REPLAYED", item.get("model_version"), error_type, latency_ms,
+              method="POST", http_status=status)
     return respond(status, body)
 
 
 # ---------- GET /requests/{request_id} ----------
 def lookup(event):
+    started = time.monotonic()
     request_id = (event.get("pathParameters") or {}).get("request_id", "")
-    item = get_store().get(request_id)
+    if core.valid_request_id(request_id):
+        item = get_store().get(request_id)
+    else:
+        request_id, item = new_id(), None
+    latency_ms = int((time.monotonic() - started) * 1000)
     # 다른 API 키가 만든 기록은 없는 것과 똑같이 답한다 (있는지조차 알려 주지 않는다)
     if not item or not owns(item, caller_of(event)):
-        return respond(404, {"request_id": request_id,
-                             "error": {"type": "not_found", "message": "없는 request_id입니다."}})
+        write_log(request_id, "REJECTED", None, "not_found", latency_ms, method="GET", http_status=404)
+        return error_response(404, request_id, None, latency_ms, "not_found", "없는 request_id입니다.")
     _, body = stored_view(request_id, item)
+    write_log(request_id, "LOOKED_UP", item.get("model_version"), None, latency_ms, method="GET", http_status=200)
     return respond(200, body)
 
 
@@ -161,7 +183,7 @@ def caller_of(event):
 
 def owns(item, caller):
     """기록을 만든 API 키와 지금 요청한 API 키가 같은가."""
-    return not item.get("owner") or item["owner"] == caller
+    return item.get("owner") == caller
 
 
 def new_id():
@@ -170,21 +192,24 @@ def new_id():
 
 def read_json(event):
     body = event.get("body") or ""
-    if event.get("isBase64Encoded"):
-        body = base64.b64decode(body).decode("utf-8")
     try:
+        if event.get("isBase64Encoded"):
+            body = base64.b64decode(body, validate=True).decode("utf-8")
         return json.loads(body)
     except ValueError:
         raise core.InputError("본문이 JSON이 아닙니다.")
 
 
-def write_log(request_id, status, version, error_type, latency_ms, usage=None, dropped=None, detail=None):
+def write_log(request_id, status, version, error_type, latency_ms, usage=None, dropped=None, detail=None,
+              *, method, http_status):
     """요청마다 한 줄. 공지 내용은 남기지 않는다."""
     usage = usage or {}
     dropped = dropped or {}
     print(json.dumps({
         "timestamp": datetime.now(timezone.utc).isoformat(timespec="milliseconds"),
         "request_id": request_id,
+        "method": method,
+        "http_status": http_status,
         "status": status,
         "model_version": version,
         "function_version": FUNCTION_VERSION,
@@ -196,6 +221,16 @@ def write_log(request_id, status, version, error_type, latency_ms, usage=None, d
         "dropped_events": sum(dropped.values()),  # 결과 검사에서 버린 일정 수
         "dropped_reasons": dropped,  # 이유별 개수: format(형식), evidence·date_range·date_mismatch·weekday·relative(의미)
     }, ensure_ascii=False))
+
+
+def error_response(status, request_id, version, latency_ms, error_type, message):
+    return respond(status, {
+        "request_id": request_id,
+        "prediction": None,
+        "model_version": version,
+        "latency_ms": latency_ms,
+        "error": {"type": error_type, "message": message},
+    })
 
 
 def respond(status, body):

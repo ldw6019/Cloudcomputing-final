@@ -1,5 +1,7 @@
 # tests
 
+배포 뒤 13주차 통합 시험은 [AWS 실습 안내](../docs/week12-13-aws.md)의 PowerShell 스크립트로 진행한다.
+
 ## 로컬 시험 (`test_app.py`)
 AWS를 부르지 않는다. 저장소는 메모리, 모델은 가짜 함수로 바꿔 끼운다.
 

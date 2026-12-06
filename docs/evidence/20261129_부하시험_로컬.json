@@ -1,0 +1,18 @@
+{
+  "concurrency_1": {
+    "requests": 40,
+    "error_rate_pct": 5.0,
+    "avg_latency_ms": 328.62,
+    "p95_latency_ms": 432.58,
+    "avg_retrieve_ms": 23.49,
+    "avg_generate_ms": 304.38
+  },
+  "concurrency_5": {
+    "requests": 40,
+    "error_rate_pct": 17.5,
+    "avg_latency_ms": 473.08,
+    "p95_latency_ms": 578.03,
+    "avg_retrieve_ms": 23.28,
+    "avg_generate_ms": 449.2
+  }
+}
