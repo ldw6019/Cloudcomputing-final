@@ -10,6 +10,7 @@ import argparse
 import json
 import os
 import sys
+import time
 import urllib.error
 import urllib.request
 from pathlib import Path
@@ -59,13 +60,26 @@ def make_local():
     from store import MemoryStore
 
     handler.STORE = MemoryStore()
+    last = {}
+    real_call = handler.call_model
+
+    def spy(*args, **kwargs):  # 실패 까닭(예: ThrottlingException)을 결과에 남기려고 가로챈다
+        last.pop("detail", None)
+        try:
+            return real_call(*args, **kwargs)
+        except handler.llm.ModelError as exc:
+            last["detail"] = exc.detail
+            raise
+
+    handler.call_model = spy
 
     def call(case):
         out = handler.lambda_handler({"httpMethod": "POST", "resource": "/extract", "body": json.dumps(
             {"input": {"text": case["text"], "today": case["today"]}})}, None)
         body = json.loads(out["body"])
         if body["error"]:
-            raise RuntimeError(body["error"]["type"])
+            detail = last.get("detail")
+            raise RuntimeError(body["error"]["type"] + (f" ({detail})" if detail else ""))
         return body["prediction"]["events"], body["model_version"]
 
     return call
@@ -99,6 +113,8 @@ def main():
     mode.add_argument("--local", action="store_true")
     mode.add_argument("--url")
     parser.add_argument("--out", help="결과를 저장할 JSON 파일")
+    parser.add_argument("--pause", type=float, default=4.0,
+                        help="호출 사이 쉬는 초. 모델 호출 한도(분당 20회)를 넘지 않게 한다. --fake에서는 쓰지 않는다")
     args = parser.parse_args()
 
     call = call_fake if args.fake else make_local() if args.local else make_remote(args.url)
@@ -106,7 +122,9 @@ def main():
 
     by_type, rows, malicious_failures, version = {}, [], [], None
     relative = [0, 0]  # 상대 날짜(모호 유형)의 date 칸만 따로 센다
-    for case in cases:
+    for n, case in enumerate(cases):
+        if n and not args.fake:
+            time.sleep(args.pause)
         try:
             events, version = call(case)
             error = None

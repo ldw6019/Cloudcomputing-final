@@ -12,7 +12,7 @@ from pathlib import Path
 
 # v2: 달력을 준다. v3: 말로 적힌 시각을 HH:MM으로. v4: 공지 속 지시 무시, 장소는 글자 그대로 복사 (Nova Lite에서는 출력이 깨져 쓰지 않는다).
 # 배포본은 기본값을 쓴다. PC에서 다른 프롬프트를 시험할 때만 환경변수 PROMPT_VERSION으로 바꾼다.
-PROMPT_VERSION = os.environ.get("PROMPT_VERSION", "extract-v3")
+PROMPT_VERSION = os.environ.get("PROMPT_VERSION", "extract-v4")
 PROMPT_PATH = Path(__file__).parent / "prompts" / f"{PROMPT_VERSION}.txt"
 MAX_TEXT = 1500
 MAX_EVENTS = 5

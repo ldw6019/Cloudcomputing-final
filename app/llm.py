@@ -32,25 +32,43 @@ def _get_client():
     return _client
 
 
+def is_claude(model_id):
+    return ".anthropic." in model_id or model_id.startswith("anthropic.")
+
+
+def build_request(system, user, model_id, schema):
+    """Converse 요청 본문. 모델마다 받는 설정이 달라 여기서 맞춘다.
+
+    Nova: temperature 0으로 출력을 고정한다.
+    Claude: 최신 모델은 temperature를 바꾸면 400을 낸다. 그래서 보내지 않는다.
+            또 생각(thinking)이 켜져 있으면 "이 도구를 꼭 써라"(toolChoice tool)를 거절하므로 생각을 끈다.
+    """
+    claude = is_claude(model_id)
+    request = {
+        "modelId": model_id,
+        "system": [{"text": system}],
+        "messages": [{"role": "user", "content": [{"text": user}]}],
+        "inferenceConfig": {"maxTokens": MAX_TOKENS} if claude else {"maxTokens": MAX_TOKENS, "temperature": 0},
+        "toolConfig": {
+            "tools": [{"toolSpec": {
+                "name": TOOL_NAME,
+                "description": "공지에서 뽑은 일정을 기록한다. 일정이 없으면 events를 빈 배열로 준다.",
+                "inputSchema": {"json": schema},
+            }}],
+            "toolChoice": {"tool": {"name": TOOL_NAME}},
+        },
+    }
+    if claude:
+        request["additionalModelRequestFields"] = {"thinking": {"type": "disabled"}}
+    return request
+
+
 def call_model(system, user, model_id, schema):
     """프롬프트를 보내고 (JSON으로 읽은 결과, 토큰 사용량)을 돌려준다."""
     from botocore.exceptions import BotoCoreError, ClientError, ConnectTimeoutError, ReadTimeoutError
 
     try:
-        response = _get_client().converse(
-            modelId=model_id,
-            system=[{"text": system}],
-            messages=[{"role": "user", "content": [{"text": user}]}],
-            inferenceConfig={"maxTokens": MAX_TOKENS, "temperature": 0},
-            toolConfig={
-                "tools": [{"toolSpec": {
-                    "name": TOOL_NAME,
-                    "description": "공지에서 뽑은 일정을 기록한다. 일정이 없으면 events를 빈 배열로 준다.",
-                    "inputSchema": {"json": schema},
-                }}],
-                "toolChoice": {"tool": {"name": TOOL_NAME}},
-            },
-        )
+        response = _get_client().converse(**build_request(system, user, model_id, schema))
     except (ReadTimeoutError, ConnectTimeoutError) as exc:
         raise ModelError("timeout", type(exc).__name__) from exc
     except ClientError as exc:  # 권한 없음, 호출 한도 초과, 없는 모델 ID 등

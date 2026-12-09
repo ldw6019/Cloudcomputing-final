@@ -14,7 +14,7 @@ import core
 import llm
 from store import DynamoStore
 
-MODEL_ID = os.environ.get("MODEL_ID", "apac.amazon.nova-lite-v1:0")
+MODEL_ID = os.environ.get("MODEL_ID", "global.amazon.nova-2-lite-v1:0")
 KEEP_DAYS = 7
 
 FUNCTION_VERSION = None  # 요청을 처리한 Lambda 버전 (로그에 남긴다)

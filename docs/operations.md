@@ -12,7 +12,7 @@
 | 호출자 | API 키 + 사용량 계획 (호출 제한) | 키마다 초당 2회(순간 5회), 하루 200회 |
 | 호출자 | 저장된 결과 조회 (접근 범위) | 자기 키로 만든 기록만. Lambda 코드가 기록의 `owner`(API 키 ID)와 비교한다 |
 | API Gateway | Lambda 호출 | 이 함수만 |
-| Lambda 실행 역할 | `bedrock:InvokeModel` | 추론 프로필 `apac.amazon.nova-lite-v1:0` 하나와, 그 프로필을 거친 Nova Lite 모델 호출만. 프로필이 요청을 아시아·태평양의 여러 리전으로 보내므로 모델 ARN의 리전 자리만 `*`다 |
+| Lambda 실행 역할 | `bedrock:InvokeModel` | 추론 프로필 `global.amazon.nova-2-lite-v1:0` 하나와, 그 프로필을 거친 Nova 2 Lite 모델 호출만(2026-12-09부터. 이전은 `apac.amazon.nova-lite-v1:0`). `global` 프로필은 리전 칸이 빈 모델 ARN으로 오므로 모델 ARN의 리전 자리만 `*`다 |
 | Lambda 실행 역할 | `dynamodb:PutItem`, `GetItem`, `UpdateItem` | `extract_requests` 테이블만 |
 | Lambda 실행 역할 | CloudWatch Logs 쓰기 | 11월 25일 배포는 `AWSLambdaBasicExecutionRole`을 사용했다. 로컬 템플릿은 `logs:CreateLogStream`, `logs:PutLogEvents`를 프로젝트 로그 그룹의 스트림으로 제한한다 |
 | 배포 계정에서 발급한 개발자 IAM 사용자 | `AdministratorAccess` | 11월 25일 배포 계정의 운영 기록. 배포 담당자는 스택 리소스의 생성·수정 권한이 필요하고, 조회 담당자는 프로젝트 리소스의 읽기 권한으로 확인할 수 있다 |
@@ -44,7 +44,7 @@ IAM 사용자 권한은 배포와 운영 확인에 사용한다. Lambda 실행 �
 ## 데이터와 개인정보
 - DynamoDB `extract_requests` (PK `request_id`): `status`, 개인정보를 가린 입력, 결과, `model_version`, `latency_ms`, `error_type`, `created_at`, `expires_at`, `owner`(요청한 API 키의 ID. 키 값이 아니다). 7일 뒤 자동 삭제(TTL).
 - 수집 목적: 일정 추출과 결과 재조회. 계정이나 사용자 식별 정보는 받지 않는다.
-- 모델에 보내기 전과 저장하기 전에 전화번호·메일·링크·긴 번호(7자리 이상, 계좌번호)를 가린다. 가린 글만 모델(Bedrock)에 보낸다. 공지 글은 AWS 밖으로 나가지 않는다. 다만 추론 프로필을 쓰므로 서울이 아닌 아시아·태평양 리전에서 처리될 수 있다.
+- 모델에 보내기 전과 저장하기 전에 전화번호·메일·링크·긴 번호(7자리 이상, 계좌번호)를 가린다. 가린 글만 모델(Bedrock)에 보낸다. 공지 글은 AWS 밖으로 나가지 않는다. 다만 `global` 추론 프로필을 쓰므로 서울이 아닌 다른 나라의 리전에서 처리될 수 있다(2026-12-09 모델 교체부터. 그 전 `apac` 프로필은 아시아·태평양 안).
 - 이메일·링크 전체를 먼저 가린다. 예를 들어 `20261203@example.com`의 숫자는 이메일과 함께 사라진다. 그다음 남은 공지에서 아래 표기를 잠시 빼 두고 전화·번호를 가린 뒤 되돌린다. 로컬 시험(`tests/test_app.py`)에 두 경우를 구별하는 사례가 있다.
 
 | 남기는 표기 | 예 | 조건 |
@@ -59,6 +59,7 @@ IAM 사용자 권한은 배포와 운영 확인에 사용한다. Lambda 실행 �
 | 항목 | 가정 | 월 비용 |
 |---|---|---|
 | 모델 (Bedrock Nova Lite) | 1,000건, 입력 1,000토큰·출력 300토큰. 100만 토큰당 단가(2026-11-16 확인): 입력 $0.06 / 출력 $0.24 | 약 $0.13 (입력 $0.06 + 출력 $0.07). 실제 토큰 수는 로그의 `input_tokens`, `output_tokens`로 확인한다 |
+| 모델 (Bedrock Nova 2 Lite, 2026-12-09부터) | 1,000건. 실측 토큰(평가 세트, `extract-v4`): 입력 약 3,150, 출력 25~181 | 【Nova 2 Lite 단가 확인 후 계산】 |
 | Lambda | 호출 1,000건 × 실행시간 × 256MB. 실측: 배포 직후 첫 호출의 실행 3,924ms(과금 4,052ms), 메모리 94MB 사용, 초기화 127ms(2026-11-25). 바로 이어서 부른 호출은 응답의 `latency_ms`가 883ms(2026-11-29) | TODO: 요금표로 계산 |
 | API Gateway | 호출 1,000건 (오류 요청 포함) | TODO |
 | DynamoDB | 새 요청마다 쓰기 2회, GET·중복 POST는 강한 일관성 읽기. 만료 시점은 생성 후 7일 | TODO |

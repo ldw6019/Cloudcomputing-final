@@ -60,7 +60,7 @@ def test_ok_response_has_contract_fields():
     assert status == 200
     assert out["error"] is None
     assert out["request_id"] and out["latency_ms"] >= 0
-    assert out["model_version"].startswith("extract-v3:")
+    assert out["model_version"].startswith(core.PROMPT_VERSION + ":")
     assert out["prediction"]["events"][0]["date"] == "2026-11-27"
 
 
@@ -406,6 +406,30 @@ def test_request_to_bedrock_has_the_right_shape(monkeypatch):
     assert data == GOOD and usage["input_tokens"] == 500
 
 
+def test_request_to_claude_has_no_temperature_and_no_thinking(monkeypatch):
+    """Claude는 temperature를 바꾸면 거절하고, 생각이 켜져 있으면 도구 강제를 거절한다."""
+    from botocore.stub import ANY, Stubber
+
+    model = "global.anthropic.claude-haiku-5-5"
+    client = bedrock_client()
+    monkeypatch.setattr(llm, "_client", client)
+    reply = converse_reply([{"toolUse": {"toolUseId": "t1", "name": llm.TOOL_NAME, "input": GOOD}}])
+    with Stubber(client) as stub:
+        stub.add_response("converse", reply, {
+            "modelId": model, "system": ANY, "messages": ANY,
+            "inferenceConfig": {"maxTokens": llm.MAX_TOKENS},
+            "toolConfig": ANY,
+            "additionalModelRequestFields": {"thinking": {"type": "disabled"}},
+        })
+        data, _ = llm.call_model("규칙", "공지", model, core.OUTPUT_SCHEMA)
+    assert data == GOOD
+
+
+def test_request_to_nova_keeps_temperature_zero():
+    request = llm.build_request("규칙", "공지", "apac.amazon.nova-pro-v1:0", core.OUTPUT_SCHEMA)
+    assert request["inferenceConfig"]["temperature"] == 0 and "additionalModelRequestFields" not in request
+
+
 @pytest.mark.parametrize("code,kind", [("AccessDeniedException", "model_error"), ("ThrottlingException", "model_error"),
                                        ("ValidationException", "model_error"), ("ModelTimeoutException", "timeout")])
 def test_bedrock_error_becomes_model_error(monkeypatch, code, kind):
@@ -436,5 +460,5 @@ def test_bedrock_timeout_becomes_timeout(monkeypatch):
 
 # ---------- 버전 ----------
 def test_model_version_has_prompt_hash_and_model_id():
-    version, digest, model_id = core.model_version("apac.amazon.nova-lite-v1:0").split(":", 2)
-    assert version == "extract-v3" and len(digest) == 12 and model_id == "apac.amazon.nova-lite-v1:0"
+    version, digest, model_id = core.model_version("global.amazon.nova-2-lite-v1:0").split(":", 2)
+    assert version == core.PROMPT_VERSION and len(digest) == 12 and model_id == "global.amazon.nova-2-lite-v1:0"

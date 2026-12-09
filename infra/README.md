@@ -11,7 +11,7 @@
 | CloudWatch Logs | `/coldstart/<스택 이름>/extract`, 14일 보관. Lambda 역할은 이 로그 그룹의 스트림에만 쓴다 |
 | 로그 지표 필터 3개 | `success_count`, `error_count`, `latency_ms` (네임스페이스 `ColdstartExtract`) |
 
-파라미터: `ModelId`(기본 `apac.amazon.nova-lite-v1:0`), `DailyQuota`(기본 200).
+파라미터: `DailyQuota`(기본 200). 모델 ID(`global.amazon.nova-2-lite-v1:0`)는 파라미터가 아니라 템플릿에 글자로 적는다. 2026-12-09 파라미터로 두었을 때 값만 바꾼 배포에서 새 Lambda 버전이 나오지 않아 옛 모델로 호출하다 502(`error_detail` `AccessDeniedException`)로 실패했다.
 
 모델 호출: Lambda가 Amazon Bedrock(Converse API)을 부른다. SDK 연결·읽기 시간 초과는 504, 모델 호출 실패는 502로 답한다. 추가로 설치하는 패키지는 없다(boto3는 Lambda 런타임에 있다).
 배포할 때마다 번호가 붙은 Lambda 버전이 만들어지고(`live` 별칭), 그 번호가 요청 로그의 `function_version`에 남는다.
@@ -26,7 +26,7 @@
 
 배포 출력의 `LogGroupName`으로 로그를 찾고, `FunctionVersionArn` 끝 번호를 로그의 `function_version`과 대조한다. 모델 실패·시간 초과 응답은 로컬 모의 시험으로 재현할 수 있다.
 
-다른 모델로 바꿀 때는 `ModelId`와 함께 템플릿의 `foundation-model/...` 줄도 바꾼다.
+다른 모델로 바꿀 때는 템플릿의 `MODEL_ID` 값과 실행 역할의 `inference-profile/...`, `foundation-model/...` 줄을 같이 바꾼다.
 
 ## 배포 기록 (버전 연결용)
 배포할 때마다 한 줄 적는다. 코드(Git 커밋), 배포(Lambda 버전), 모델(`model_version`), 평가 세트 버전이 이 표에서 이어진다.
