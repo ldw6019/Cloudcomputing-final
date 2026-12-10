@@ -37,6 +37,10 @@
   .empty { color:var(--sub); font-size:14px; }
   .status-ok { color:var(--ok); font-weight:600; }
   .status-bad { color:var(--bad); font-weight:600; }
+  #history table { font-size:13px; }
+  #history tr.pick { cursor:pointer; }
+  #history tr.pick:hover td { background:var(--bg); }
+  #history td.id { font-family:Consolas, monospace; font-size:12px; color:var(--sub); }
   a.download { display:inline-block; margin-top:12px; padding:8px 14px; border-radius:6px; background:var(--ok); color:#fff; text-decoration:none; font-size:14px; font-weight:600; }
   .download-note { color:var(--sub); font-size:12px; margin-left:8px; }
   details { margin-top:12px; font-size:13px; }
@@ -80,7 +84,10 @@
 
   <section>
     <h2>3. 저장된 결과 다시 조회</h2>
-    <label for="rid">요청 ID (request_id)</label>
+    <p class="hint" style="margin-top:0">이 브라우저에서 한 요청만 아래 목록에 남습니다(최근 20건, 7일). 서버는 목록을 주지 않고, 다시 볼 때도 그 요청을 만든 API 키가 있어야 합니다.</p>
+    <div id="history"></div>
+    <div class="buttons" id="history-buttons" hidden><button id="history-clear" type="button">목록 지우기</button></div>
+    <label for="rid" style="margin-top:16px">요청 ID로 직접 조회 (request_id)</label>
     <input id="rid" placeholder="일정 추출을 하면 자동으로 채워집니다">
     <div class="buttons"><button id="lookup">다시 조회</button></div>
     <div id="lookup-result" style="margin-top:12px"></div>
@@ -196,6 +203,59 @@
     button.textContent = on ? "처리 중..." : label;
   }
 
+  // ---------- 이 브라우저의 요청 목록 ----------
+  // 요청 ID와 결과 요약만 이 브라우저(localStorage)에 둔다. 공지 원문과 API 키는 넣지 않는다.
+  // 서버에는 "내 요청 목록"을 주는 API가 없다. 남의 요청을 훑어볼 길을 만들지 않기 위해서다.
+  var HISTORY_KEY = "coldstart-history";
+  var KEEP_MS = 7 * 24 * 3600 * 1000;  // 서버 기록과 같은 7일
+
+  function loadHistory() {
+    var list = [];
+    try { list = JSON.parse(localStorage.getItem(HISTORY_KEY) || "[]"); } catch (e) { list = []; }
+    var now = Date.now();
+    return list.filter(function (h) { return h && h.id && now - h.at < KEEP_MS; });
+  }
+
+  function saveHistory(list) { localStorage.setItem(HISTORY_KEY, JSON.stringify(list.slice(0, 20))); }
+
+  function remember(data, status) {
+    if (!data || !data.request_id || [200, 502, 504].indexOf(status) < 0) return;  // 저장되지 않는 400·403은 빼고
+    var events = (data.prediction && data.prediction.events) || [];
+    var first = events[0];
+    var list = loadHistory().filter(function (h) { return h.id !== data.request_id; });
+    list.unshift({
+      id: data.request_id, at: Date.now(), ok: status === 200, count: events.length,
+      first: first ? (first.date + " " + first.title) : (status === 200 ? "일정 없음" : "실패")
+    });
+    saveHistory(list);
+    showHistory();
+  }
+
+  function showHistory() {
+    var list = loadHistory();
+    $("history-buttons").hidden = !list.length;
+    if (!list.length) { $("history").replaceChildren(el("p", "아직 이 브라우저에서 한 요청이 없습니다.", "empty")); return; }
+    var table = el("table");
+    var head = el("tr");
+    ["요청 시각", "결과", "첫 일정", "요청 ID"].forEach(function (h) { head.appendChild(el("th", h)); });
+    table.appendChild(head);
+    list.forEach(function (h) {
+      var tr = el("tr", null, "pick");
+      var when = new Date(h.at + 9 * 3600 * 1000).toISOString().slice(5, 16).replace("T", " ");
+      tr.appendChild(el("td", when, "nowrap"));
+      tr.appendChild(el("td", h.ok ? "일정 " + h.count + "건" : "실패", "nowrap"));
+      tr.appendChild(el("td", h.first));
+      tr.appendChild(el("td", h.id.slice(0, 8) + "…", "id"));
+      tr.title = "클릭하면 이 요청의 저장된 결과를 다시 불러옵니다";
+      tr.onclick = function () { $("rid").value = h.id; $("lookup").click(); };
+      table.appendChild(tr);
+    });
+    $("history").replaceChildren(table);
+  }
+
+  $("history-clear").onclick = function () { localStorage.removeItem(HISTORY_KEY); showHistory(); };
+  showHistory();
+
   $("run").onclick = function () {
     var button = this;
     sessionStorage.setItem("coldstart-key", $("key").value.trim());
@@ -207,6 +267,7 @@
       .then(function (r) {
         render($("result"), r.status, r.data);
         if (r.data && r.data.request_id) $("rid").value = r.data.request_id;
+        remember(r.data, r.status);
       })
       .catch(function (e) { $("result").replaceChildren(el("div", "서버에 연결하지 못했습니다: " + e.message, "error")); })
       .finally(function () { busy(button, false, "일정 추출"); });

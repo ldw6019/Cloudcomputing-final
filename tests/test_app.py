@@ -482,6 +482,8 @@ def test_page_opens_without_api_key_and_does_not_log(capsys):
 def test_page_has_no_secrets():
     html = handler.PAGE_PATH.read_text(encoding="utf-8")
     assert "execute-api" not in html and "amazonaws.com" not in html  # 주소·키를 박아 넣지 않고 상대 경로로 부른다
+    # 요청 목록은 브라우저에만 둔다. 키는 탭(sessionStorage)에만 두고 오래 남는 저장소에 넣지 않는다
+    assert 'localStorage.setItem("coldstart-key"' not in html and 'sessionStorage.setItem("coldstart-key"' in html
 
 
 # ---------- 캘린더 파일 (.ics, S3) ----------

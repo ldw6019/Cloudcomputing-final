@@ -16,7 +16,7 @@ API 키는 두 가지에 쓰인다. 둘은 서로 다른 장치다.
 API 키는 사람을 확인하는 수단이 아니다. 키 하나를 여러 사람이 같이 쓰면 그 사람들끼리는 서로의 결과를 볼 수 있다. 사람 단위로 나누려면 로그인(예: Cognito)이 필요하고, 이 프로젝트 범위에는 넣지 않았다.
 
 ## GET /
-사용자 화면(HTML 한 장, `app/web/index.html`)을 돌려준다. API 키를 입력하고 공지 글을 넣으면 `POST /extract`를 부르고, 받은 `request_id`로 `GET /requests/{request_id}`를 다시 부른다. 페이지와 API가 같은 주소 아래에 있어 CORS 설정이 없다. 이 요청은 모델과 저장소를 부르지 않고 로그도 남기지 않는다.
+사용자 화면(HTML 한 장, `app/web/index.html`)을 돌려준다. API 키를 입력하고 공지 글을 넣으면 `POST /extract`를 부르고, 받은 `request_id`로 `GET /requests/{request_id}`를 다시 부른다. 페이지와 API가 같은 주소 아래에 있어 CORS 설정이 없다. 화면의 "이 브라우저에서 한 요청" 목록은 브라우저 저장소에만 있고 서버에는 목록 API가 없다. 목록에서 고른 요청도 `GET /requests/{request_id}`로 불러오므로 그 요청을 만든 키가 있어야 한다. 이 요청은 모델과 저장소를 부르지 않고 로그도 남기지 않는다.
 
 ## POST /extract
 공지에서 일정을 추출한다.

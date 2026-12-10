@@ -92,7 +92,7 @@ sam deploy
 배포가 끝나면 `ApiUrl`, `ApiKeyId`, `TableName`, `FunctionName`, `FunctionVersionArn`, `LogGroupName`이 출력된다. API 키 값은 콘솔 API Gateway의 "API 키"에서 본다. 모델 호출에는 Lambda IAM 실행 역할을 사용한다.
 
 ### 사용자 화면
-브라우저에서 `<ApiUrl>/`(끝에 `/`)를 연다. API 키 칸에 키를 넣고, 공지 글을 붙여 넣은 뒤 "일정 추출"을 누르면 결과 표와 `request_id`가 나온다. "다시 조회"는 저장된 결과를 DynamoDB에서 다시 읽는다. 키는 그 브라우저 탭에만 기억된다.
+브라우저에서 `<ApiUrl>/`(끝에 `/`)를 연다. API 키 칸에 키를 넣고, 공지 글을 붙여 넣은 뒤 "일정 추출"을 누르면 결과 표와 `request_id`가 나온다. "다시 조회"는 저장된 결과를 DynamoDB에서 다시 읽는다. 키는 그 브라우저 탭에만 기억된다. 이 브라우저에서 한 요청은 "저장된 결과 다시 조회" 칸에 목록으로 남고(최근 20건, 7일), 줄을 누르면 그 결과를 다시 불러온다. 목록은 브라우저(localStorage)에만 있고 요청 ID와 결과 요약만 담는다(공지 원문과 키는 넣지 않음). 서버에는 요청 목록을 주는 API를 만들지 않았다. 다른 사람의 요청을 훑어볼 길이 생기기 때문이다.
 
 ### 호출 (PowerShell)
 먼저 주소와 키를 넣고 `Call` 함수를 만든다. Windows PowerShell 5.1과 PowerShell 7에서 모두 된다.
