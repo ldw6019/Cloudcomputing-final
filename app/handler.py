@@ -1,5 +1,6 @@
 """Lambda 진입점.
 
+GET  /                        사용자 화면(HTML). API 키 없이 열린다. 화면이 부르는 API에는 키가 필요하다.
 POST /extract                 공지에서 일정을 추출한다.
 GET  /requests/{request_id}   저장된 요청 상태와 결과를 다시 조회한다.
 """
@@ -9,6 +10,7 @@ import os
 import time
 import uuid
 from datetime import datetime, timezone
+from pathlib import Path
 
 import core
 import llm
@@ -20,6 +22,8 @@ KEEP_DAYS = 7
 FUNCTION_VERSION = None  # 요청을 처리한 Lambda 버전 (로그에 남긴다)
 STORE = None  # 처음 요청 때 만든다. 시험에서는 MemoryStore로 바꿔 끼운다.
 call_model = llm.call_model  # 시험에서는 가짜 함수로 바꿔 끼운다.
+
+PAGE_PATH = Path(__file__).parent / "web" / "index.html"
 
 STATUS_BY_ERROR = {"invalid_input": 400, "not_found": 404, "in_progress": 409, "timeout": 504}
 
@@ -36,6 +40,8 @@ def lambda_handler(event, context):
     FUNCTION_VERSION = getattr(context, "function_version", None)
     method = event.get("httpMethod")
     resource = event.get("resource")
+    if method == "GET" and resource == "/":
+        return page()
     request_context = event.get("requestContext") or {}
     if request_context.get("apiId") and not caller_of(event):
         request_id = new_id()
@@ -50,6 +56,16 @@ def lambda_handler(event, context):
     version = core.model_version(MODEL_ID)
     write_log(request_id, "REJECTED", version, "not_found", 0, method=method, http_status=404)
     return error_response(404, request_id, version, 0, "not_found", "없는 경로입니다.")
+
+
+# ---------- GET / ----------
+def page():
+    """사용자 화면. 정적인 HTML이라 모델·저장소를 부르지 않고 로그도 남기지 않는다."""
+    return {
+        "statusCode": 200,
+        "headers": {"Content-Type": "text/html; charset=utf-8", "Cache-Control": "no-cache"},
+        "body": PAGE_PATH.read_text(encoding="utf-8"),
+    }
 
 
 # ---------- POST /extract ----------

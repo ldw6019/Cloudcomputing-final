@@ -462,3 +462,19 @@ def test_bedrock_timeout_becomes_timeout(monkeypatch):
 def test_model_version_has_prompt_hash_and_model_id():
     version, digest, model_id = core.model_version("global.amazon.nova-2-lite-v1:0").split(":", 2)
     assert version == core.PROMPT_VERSION and len(digest) == 12 and model_id == "global.amazon.nova-2-lite-v1:0"
+
+
+# ---------- 사용자 화면 ----------
+def test_page_opens_without_api_key_and_does_not_log(capsys):
+    """API Gateway를 거친 요청(apiId 있음)인데 키가 없어도 화면은 열린다. 모델·저장소·로그는 쓰지 않는다."""
+    handler.STORE = None  # 저장소를 만들려고 하면 TABLE_NAME이 없어 실패한다
+    out = handler.lambda_handler({"httpMethod": "GET", "resource": "/", "requestContext": {"apiId": "abc"}}, None)
+    assert out["statusCode"] == 200
+    assert out["headers"]["Content-Type"].startswith("text/html")
+    assert "공지 일정 추출" in out["body"] and "x-api-key" in out["body"]
+    assert capsys.readouterr().out == ""
+
+
+def test_page_has_no_secrets():
+    html = handler.PAGE_PATH.read_text(encoding="utf-8")
+    assert "execute-api" not in html and "amazonaws.com" not in html  # 주소·키를 박아 넣지 않고 상대 경로로 부른다

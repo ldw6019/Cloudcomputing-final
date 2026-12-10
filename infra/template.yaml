@@ -100,6 +100,14 @@ Resources:
           # 파라미터로 두면 값만 바뀐 배포에서 새 Lambda 버전이 나오지 않아(SAM 버전 계산에 !Ref 값이 안 들어감) 글자로 적는다.
           MODEL_ID: global.amazon.nova-2-lite-v1:0
       Events:
+        Page:  # 사용자 화면. 키 없이 열리고, 화면이 부르는 /extract와 /requests에는 키가 필요하다
+          Type: Api
+          Properties:
+            RestApiId: !Ref Api
+            Path: /
+            Method: get
+            Auth:
+              ApiKeyRequired: false
         Extract:
           Type: Api
           Properties:

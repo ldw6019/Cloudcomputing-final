@@ -49,7 +49,7 @@
 | | 내용 |
 |---|---|
 | 필수 | 일정 추출 API(Bedrock 모델 1개), API 키 인증, DynamoDB 기록·재조회, CloudWatch 로그와 지표(성공 수·실패 수·처리 시간), 평가 세트와 승인 기준, 템플릿 하나로 배포·삭제 |
-| 확장 | .ics 파일 S3 저장·다운로드 링크, 알람, 다른 모델과 비교, 간단한 웹 페이지 |
+| 확장 | .ics 파일 S3 저장·다운로드 링크, 알람, 다른 모델과 비교, 간단한 웹 페이지(14주차에 만듦. 발표 필수 내용에 사용자 인터페이스가 있어서) |
 
 ## 폴더
 
@@ -89,6 +89,9 @@ sam build
 sam deploy
 ```
 배포가 끝나면 `ApiUrl`, `ApiKeyId`, `TableName`, `FunctionName`, `FunctionVersionArn`, `LogGroupName`이 출력된다. API 키 값은 콘솔 API Gateway의 "API 키"에서 본다. 모델 호출에는 Lambda IAM 실행 역할을 사용한다.
+
+### 사용자 화면
+브라우저에서 `<ApiUrl>/`(끝에 `/`)를 연다. API 키 칸에 키를 넣고, 공지 글을 붙여 넣은 뒤 "일정 추출"을 누르면 결과 표와 `request_id`가 나온다. "다시 조회"는 저장된 결과를 DynamoDB에서 다시 읽는다. 키는 그 브라우저 탭에만 기억된다.
 
 ### 호출 (PowerShell)
 먼저 주소와 키를 넣고 `Call` 함수를 만든다. Windows PowerShell 5.1과 PowerShell 7에서 모두 된다.
