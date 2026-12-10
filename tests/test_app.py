@@ -561,3 +561,22 @@ def test_s3_link_is_signed_and_expires_in_an_hour(monkeypatch):
     url = ics.S3Files("my-bucket").link("ics/abc.ics")  # 서명만 하고 AWS를 부르지 않는다
     assert url.startswith("https://my-bucket.s3.ap-northeast-2.amazonaws.com/ics/abc.ics?")
     assert "X-Amz-Expires=3600" in url and "X-Amz-Signature=" in url
+
+
+# ---------- 날짜가 없는 공지 ----------
+@pytest.mark.parametrize("text,expected", [
+    ("./asdvlcbfkdqjsadcvxn 공학관에서 16시", False),  # 2026-12-10 화면 시험: 모델이 오늘 날짜를 채워 넣음
+    ("공학관에서 16시 회의", False),
+    ("11/30(월) 15시 특강", True), ("12.12 13:00 특강", True), ("내일 3시 회의", True),
+    ("다음 주 금요일 마감", True), ("12월 15일 시험", True), ("이달 말까지 납부", True),
+])
+def test_notice_without_any_day_words(text, expected):
+    assert core.has_day_words(text) is expected
+
+
+def test_event_dated_today_from_a_notice_without_date_is_dropped(monkeypatch):
+    text = "./asdvlcbfkdqjsadcvxn 공학관에서 16시"
+    raw = {"events": [{"title": "공학관에서", "date": "2026-12-10", "start": "16:00", "place": None, "evidence": text}]}
+    monkeypatch.setattr(handler, "call_model", lambda *a: (raw, {}))
+    status, out = post(body(text=text, today="2026-12-10"))
+    assert status == 200 and out["prediction"]["events"] == []

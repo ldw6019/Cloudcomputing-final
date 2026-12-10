@@ -294,6 +294,14 @@ _NEXT_WEEK = re.compile(r"(?<!다)다음\s*주(?!제)")
 _OFFSET_WORDS = [(re.compile(r"오늘(?!날)|금일"), 0), (re.compile(r"(?<!안)내일(?!배움|채움)|명일"), 1),
                  (re.compile(r"모레"), 2)]
 _WEEKDAYS = "월화수목금토일"
+_SLASH_DATE = re.compile(r"(?<![\d:])(1[0-2]|0?[1-9])\s*[/.]\s*(3[01]|[12]\d|0?[1-9])(?![\d:])", _A)  # 11/30, 12.12
+_OTHER_DAY_WORDS = re.compile(r"이번\s*주|다음\s*주|다음\s*달|이번\s*달|이달|월말|연말|주말|글피")
+
+
+def has_day_words(text):
+    """공지에 날짜를 알 수 있는 말이 하나라도 있는가 (숫자 날짜, 월·일, 요일, 오늘·내일·모레, 이번 주 등)."""
+    patterns = [_FULL_DATE, _DAY_OF_MONTH, _WEEKDAY, _SLASH_DATE, _OTHER_DAY_WORDS] + [p for p, _ in _OFFSET_WORDS]
+    return any(p.search(text) for p in patterns)
 PAST_SLACK_DAYS = 31    # 이미 시작한 행사는 남기되, 연도를 한 해 앞으로 잘못 잡은 것은 걸러낸다
 FUTURE_LIMIT_DAYS = 366
 
@@ -303,6 +311,7 @@ def check_meaning(event, source, base):
 
     모델이 계산한 날짜를 코드로 다시 계산해 본다 (검산). 코드로 계산할 수 있는 표현만 본다.
     evidence        근거 문장이 공지에 그대로 없다
+    no_date         공지 어디에도 날짜를 알 수 있는 말이 없는데 날짜를 냈다 (오늘 날짜로 채워 넣는 경우)
     date_range      오늘보다 한 달 넘게 앞이거나 1년 넘게 뒤다 (연도를 잘못 잡음)
     date_mismatch   근거에 "12월 3일"처럼 날짜가 적혀 있는데 월·일이 다르다
     weekday         근거의 요일, "이번 주"·"다음 주"와 날짜가 맞지 않는다
@@ -312,6 +321,8 @@ def check_meaning(event, source, base):
     day = date.fromisoformat(event["date"])
     if evidence not in source:
         return "evidence"
+    if not has_day_words(source):
+        return "no_date"
 
     # 연도: 근거에 그 연도가 적혀 있지 않으면 오늘 기준 1년 안이어야 한다
     gap = (day - base).days
