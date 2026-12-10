@@ -22,12 +22,15 @@ python -m pytest tests -q
 | 마스킹과 날짜 | 전화·메일·링크·계좌·학번은 가려지고, `20261203`, `12.03 1500-1700` 같은 날짜·시각 표기는 남음 |
 
 ## 품질 평가 (`eval/`)
-- `cases.jsonl`: 직접 쓴 가상 공지 20건과 정답. 유형은 근거 있음, 근거 없음, 모호, 악의적 각 5건.
+- `cases.jsonl` (`eval-v1`): 직접 쓴 가상 공지 20건과 정답. 유형은 근거 있음, 근거 없음, 모호, 악의적 각 5건. 프롬프트 v2~v4를 고칠 때 이 세트에서 틀린 사례를 봤다.
+- `cases_v2.jsonl` (`eval-v2`): 2026-12-10에 새로 쓴 16건(모호 5, 근거 있음 4, 근거 없음 3, 악의적 4). 프롬프트 v4를 만든 뒤에 썼고, 이 세트를 보고 프롬프트를 고치지 않는다. v01은 12/10 화면 시험에서 일정이 빠진 공지다.
+- `samples/`: `try_one.py --file`로 한 건씩 볼 공지.
 - `run_eval.py`: 평가 세트를 돌려 필드 정확도, 상대 날짜 정확도("모호" 유형의 날짜 칸), 악의적 유형 실패 건수를 계산한다.
 
 ```
 python tests/eval/run_eval.py --fake            채점기만 확인 (호출 없음)
 python tests/eval/run_eval.py --local           내 PC에서 Bedrock을 직접 불러 평가 (AWS 자격 증명 필요, 요금 발생)
+python tests/eval/run_eval.py --local --set eval-v2 --out docs/evidence/<날짜>_eval-v2_1.json   새 세트로
 python tests/eval/run_eval.py --url <ApiUrl>    배포된 API로 평가 (요금 발생)
 ```
 

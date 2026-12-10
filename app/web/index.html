@@ -37,6 +37,8 @@
   .empty { color:var(--sub); font-size:14px; }
   .status-ok { color:var(--ok); font-weight:600; }
   .status-bad { color:var(--bad); font-weight:600; }
+  a.download { display:inline-block; margin-top:12px; padding:8px 14px; border-radius:6px; background:var(--ok); color:#fff; text-decoration:none; font-size:14px; font-weight:600; }
+  .download-note { color:var(--sub); font-size:12px; margin-left:8px; }
   details { margin-top:12px; font-size:13px; }
   pre { background:var(--bg); padding:10px; border-radius:6px; overflow:auto; font-size:12px; }
   [hidden] { display:none !important; }
@@ -45,7 +47,7 @@
 <body>
 <main>
   <h1>공지 일정 추출</h1>
-  <p class="lead">공지 글을 붙여 넣으면 생성형 AI(Amazon Bedrock)가 일정의 날짜·시각·장소를 뽑아 줍니다. 결과는 저장되어 요청 ID로 다시 조회할 수 있습니다(7일 보관).</p>
+  <p class="lead">공지 글을 붙여 넣으면 생성형 AI(Amazon Bedrock)가 일정의 날짜·시각·장소를 뽑아 줍니다. 결과는 저장되어 요청 ID로 다시 조회할 수 있고, 캘린더 파일(.ics)로 받을 수 있습니다(7일 보관).</p>
 
   <section>
     <h2>1. 공지 입력</h2>
@@ -172,6 +174,15 @@
           table.appendChild(tr);
         });
         target.appendChild(table);
+        var url = data.prediction.ics_url;
+        if (url) {
+          var line = el("div");
+          var link = el("a", "캘린더 파일 받기 (.ics, 일정 " + events.length + "건)", "download");
+          link.href = url;
+          line.appendChild(link);
+          line.appendChild(el("span", "링크는 1시간 동안 유효합니다. 파일을 열거나 캘린더 앱에서 가져오기 하면 일정이 한 번에 등록됩니다.", "download-note"));
+          target.appendChild(line);
+        }
       }
     }
     var details = el("details");

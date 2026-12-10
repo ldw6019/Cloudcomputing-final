@@ -27,6 +27,8 @@ GOOD = {"events": [{
 @pytest.fixture(autouse=True)
 def fresh(monkeypatch):
     monkeypatch.setattr(handler, "STORE", MemoryStore())
+    monkeypatch.setattr(handler, "FILES", None)
+    monkeypatch.delenv("ICS_BUCKET", raising=False)
     monkeypatch.setattr(handler, "call_model", lambda *a: (GOOD, {"input_tokens": 100, "output_tokens": 30}))
 
 
@@ -280,9 +282,10 @@ def test_meaning_check_recalculates_the_date(notice, day, today, reason):
     assert meaning(notice, day, today) == reason
 
 
-def test_eval_answers_pass_the_checks():
+@pytest.mark.parametrize("cases_file", ["cases.jsonl", "cases_v2.jsonl"])
+def test_eval_answers_pass_the_checks(cases_file):
     """평가 세트의 정답이 검사에서 버려지면 검사가 잘못된 것이다."""
-    cases = Path(__file__).with_name("eval") / "cases.jsonl"
+    cases = Path(__file__).with_name("eval") / cases_file
     for line in cases.read_text(encoding="utf-8").splitlines():
         case = json.loads(line)
         masked = core.scrub(case["text"])
@@ -328,9 +331,10 @@ def test_scrub_keeps_dates_and_times(text):
     assert core.scrub(text) == unicodedata.normalize("NFKC", text)
 
 
-def test_scrub_keeps_the_dates_and_times_of_eval_notices():
+@pytest.mark.parametrize("cases_file", ["cases.jsonl", "cases_v2.jsonl"])
+def test_scrub_keeps_the_dates_and_times_of_eval_notices(cases_file):
     """평가 세트 공지에 숫자로 적힌 정답 날짜와 시각은 마스킹 뒤에도 남아 있어야 한다."""
-    cases = Path(__file__).with_name("eval") / "cases.jsonl"
+    cases = Path(__file__).with_name("eval") / cases_file
     for line in cases.read_text(encoding="utf-8").splitlines():
         case = json.loads(line)
         masked = core.scrub(case["text"])
@@ -478,3 +482,82 @@ def test_page_opens_without_api_key_and_does_not_log(capsys):
 def test_page_has_no_secrets():
     html = handler.PAGE_PATH.read_text(encoding="utf-8")
     assert "execute-api" not in html and "amazonaws.com" not in html  # 주소·키를 박아 넣지 않고 상대 경로로 부른다
+
+
+# ---------- 캘린더 파일 (.ics, S3) ----------
+import ics  # noqa: E402
+
+TWO = {"events": [
+    {"title": "자료구조 시험", "date": "2026-11-27", "start": "10:00", "end": "11:30", "place": "상상관 B105",
+     "evidence": "11월 27일 금요일 오후 7시에 학생회관 2층 동아리방에서 진행합니다."},
+    {"title": "동아리 정기 회의", "date": "2026-11-27", "start": "19:00", "end": None, "place": "학생회관 2층 동아리방",
+     "evidence": "11월 27일 금요일 오후 7시에 학생회관 2층 동아리방에서 진행합니다."},
+]}
+
+
+def test_one_ics_file_holds_every_event_of_a_request(monkeypatch):
+    files = ics.MemoryFiles()
+    monkeypatch.setattr(handler, "FILES", files)
+    monkeypatch.setattr(handler, "call_model", lambda *a: (TWO, {}))
+    status, out = post(body())
+    assert status == 200 and len(out["prediction"]["events"]) == 2
+    key = ics.key_for(out["request_id"])
+    assert out["prediction"]["ics_url"] == f"memory://{key}"
+    assert files.files[key].count("BEGIN:VEVENT") == 2
+    # 다시 조회해도 내려받기 링크가 나온다
+    _, again = get(out["request_id"])
+    assert again["prediction"]["ics_url"] == f"memory://{key}"
+
+
+def test_no_events_means_no_file(monkeypatch):
+    files = ics.MemoryFiles()
+    monkeypatch.setattr(handler, "FILES", files)
+    monkeypatch.setattr(handler, "call_model", lambda *a: ({"events": []}, {}))
+    status, out = post(body())
+    assert status == 200 and out["prediction"] == {"events": [], "ics_url": None} and files.files == {}
+
+
+def test_s3_failure_does_not_break_extraction(monkeypatch, capsys):
+    class Broken(ics.MemoryFiles):
+        def put(self, key, body):
+            raise RuntimeError("s3 down")
+
+    monkeypatch.setattr(handler, "FILES", Broken())
+    status, out = post(body())
+    assert status == 200 and out["prediction"]["events"] and out["prediction"]["ics_url"] is None
+    log = json.loads(capsys.readouterr().out.strip().splitlines()[-1])
+    assert log["ics_saved"] is False
+
+
+def test_without_bucket_setting_no_file_is_made():
+    status, out = post(body())  # ICS_BUCKET이 없는 PC 평가와 같다
+    assert status == 200 and out["prediction"]["ics_url"] is None
+
+
+def test_ics_text_follows_the_format():
+    from datetime import datetime, timezone
+    events = [
+        {"title": "회의, 준비; 점검", "date": "2026-12-17", "start": "19:00", "end": None, "place": "상상관 301호",
+         "evidence": "다음 주 목요일 저녁 7시 " + "아주 긴 근거 문장 " * 10},
+        {"title": "보고서 마감", "date": "2026-12-21", "start": None, "end": None, "place": None, "evidence": "월요일까지"},
+        {"title": "시험", "date": "2026-12-15", "start": "10:00", "end": "11:30", "place": None, "evidence": "10:00~11:30"},
+    ]
+    text = ics.build(events, "abc", now=datetime(2026, 12, 10, tzinfo=timezone.utc))
+    assert text.startswith("BEGIN:VCALENDAR\r\n") and text.endswith("END:VCALENDAR\r\n")
+    assert "\n" not in text.replace("\r\n", "")  # 줄바꿈은 모두 CRLF
+    assert all(len(line.encode("utf-8")) <= 75 for line in text.split("\r\n"))  # 75바이트 접기
+    unfolded = text.replace("\r\n ", "")
+    assert "SUMMARY:회의\\, 준비\\; 점검" in unfolded
+    assert "DTSTART;TZID=Asia/Seoul:20261217T190000\r\nDURATION:PT1H" in unfolded
+    assert "DTSTART;VALUE=DATE:20261221\r\nDTEND;VALUE=DATE:20261222" in unfolded  # 시각 없으면 종일
+    assert "DTEND;TZID=Asia/Seoul:20261215T113000" in unfolded
+    assert unfolded.count("BEGIN:VEVENT") == 3 and "UID:abc-0@coldstart" in unfolded
+
+
+def test_s3_link_is_signed_and_expires_in_an_hour(monkeypatch):
+    monkeypatch.setenv("AWS_DEFAULT_REGION", "ap-northeast-2")
+    monkeypatch.setenv("AWS_ACCESS_KEY_ID", "test")
+    monkeypatch.setenv("AWS_SECRET_ACCESS_KEY", "test")
+    url = ics.S3Files("my-bucket").link("ics/abc.ics")  # 서명만 하고 AWS를 부르지 않는다
+    assert url.startswith("https://my-bucket.s3.ap-northeast-2.amazonaws.com/ics/abc.ics?")
+    assert "X-Amz-Expires=3600" in url and "X-Amz-Signature=" in url

@@ -8,6 +8,7 @@
   <image href="plan/icons/lambda.svg" x="308" y="84" width="40" height="40"/>
   <image href="plan/icons/bedrock.svg" x="500" y="30" width="36" height="36"/>
   <image href="plan/icons/dynamodb.svg" x="500" y="86" width="36" height="36"/>
+  <image href="plan/icons/s3.svg" x="500" y="142" width="36" height="36"/>
   <image href="plan/icons/cloudwatch.svg" x="312" y="212" width="32" height="32"/>
   <image href="plan/icons/budgets.svg" x="30" y="212" width="32" height="32"/>
   <image href="plan/icons/cfn.svg" x="500" y="212" width="32" height="32"/>
@@ -16,6 +17,7 @@
     <line x1="202" y1="104" x2="304" y2="104"/>
     <path d="M352 98 L424 98 L424 48 L496 48"/>
     <line x1="352" y1="104" x2="496" y2="104"/>
+    <path d="M352 110 L424 110 L424 160 L496 160"/>
   </g>
   <line x1="328" y1="166" x2="328" y2="208" stroke="#4a5262" stroke-dasharray="4 3" marker-end="url(#b)"/>
   <g fill="#1b1f27" text-anchor="middle">
@@ -26,12 +28,13 @@
   <g fill="#1b1f27">
     <text x="544" y="45" font-weight="700">생성형 AI</text><text x="544" y="58">Bedrock Nova 2 Lite</text>
     <text x="544" y="101" font-weight="700">데이터 저장소</text><text x="544" y="114">DynamoDB</text>
+    <text x="544" y="157" font-weight="700">캘린더 파일</text><text x="544" y="170">S3 (.ics · 비공개)</text><text x="544" y="183" fill="#4a5262" font-size="9">1시간 링크로 내려받기</text>
     <text x="352" y="226" font-weight="700">CloudWatch</text><text x="352" y="239">로그 · 지표</text>
     <text x="70" y="226" font-weight="700">AWS Budgets</text><text x="70" y="239">비용 알람</text>
     <text x="540" y="226" font-weight="700">SAM 템플릿</text><text x="540" y="239">전체 배포 · 삭제</text>
   </g>
   <g fill="#4a5262" font-size="9.5" text-anchor="middle">
     <text x="114" y="97">HTTPS · API 키</text><text x="236" y="97">호출 권한</text>
-    <text x="460" y="42">모델 호출</text><text x="460" y="98">기록 · 조회</text>
+    <text x="460" y="42">모델 호출</text><text x="460" y="98">기록 · 조회</text><text x="460" y="154">.ics 저장</text>
   </g>
 </svg>

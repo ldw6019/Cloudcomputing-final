@@ -32,11 +32,14 @@ API 키는 사람을 확인하는 수단이 아니다. 키 하나를 여러 사�
 |---|---|
 | `request_id` | 요청 식별자 |
 | `prediction.events[]` | `title`, `date`(YYYY-MM-DD), `start`·`end`(HH:MM 또는 null), `place`(또는 null), `evidence`(근거 문장). 실패하면 `prediction`은 null |
-| `model_version` | `프롬프트 버전:프롬프트 sha256 앞 12자리:모델 ID` (예: `extract-v3:e51d2b82bc89:apac.amazon.nova-lite-v1:0`) |
+| `prediction.ics_url` | 일정이 1건 이상이면 캘린더 파일(.ics) 내려받기 주소, 없으면 null. 요청 1건의 일정을 모두 담은 파일 하나다. 비공개 S3 버킷의 미리 서명된 URL이라 1시간 뒤 만료된다(다시 조회하면 새 주소가 나온다). 파일은 7일 뒤 삭제된다. 파일 저장에 실패해도 추출 결과는 그대로 200이고 이 값만 null이다 |
+| `model_version` | `프롬프트 버전:프롬프트 sha256 앞 12자리:모델 ID` (예: `extract-v4:e15f8df119dd:global.amazon.nova-2-lite-v1:0`) |
 | `latency_ms` | 요청 처리 시간 |
 | `error` | 성공하면 null, 실패하면 `type`과 `message` |
 
-처리 순서: 입력 검증 → 개인정보 마스킹(전화·메일·링크·긴 번호. 날짜와 시각 표기는 남긴다) → `RECEIVED` 기록 → 모델 호출 → 결과 검사 → 결과와 최종 상태 기록.
+처리 순서: 입력 검증 → 개인정보 마스킹(전화·메일·링크·긴 번호. 날짜와 시각 표기는 남긴다) → `RECEIVED` 기록 → 모델 호출 → 결과 검사 → 일정이 있으면 .ics 파일을 S3에 저장 → 결과와 최종 상태 기록.
+
+.ics 파일: 일정마다 `VEVENT` 하나. 시각이 있으면 Asia/Seoul 시각, 끝 시각이 없으면 1시간짜리로 넣고 설명에 그 사실을 적는다. 시각이 없으면 종일 일정. 장소는 `LOCATION`, 근거 문장은 `DESCRIPTION`.
 
 ### 결과 검사
 모델 출력은 두 단계로 검사한다. 통과하지 못한 일정은 응답에서 빼고, 이유별 개수를 로그(`dropped_reasons`)에 남긴다.
@@ -55,7 +58,7 @@ API 키는 사람을 확인하는 수단이 아니다. 키 하나를 여러 사�
 의미 검증의 날짜 항목은 모델이 계산한 날짜를 코드로 다시 계산해 보는 검산이다. 코드로 계산할 수 있는 표현만 검산하고, "다음 달 첫 화요일" 같은 표현은 요일까지만 확인한다. 검산할 수 없는 표현의 정확도는 평가 세트로 잰다([model/README.md](../model/README.md)).
 
 ## GET /requests/{request_id}
-저장된 상태(`RECEIVED`, `SUCCEEDED`, `FAILED`)와 결과를 다시 조회한다. 그 기록을 만든 API 키로만 조회된다. 응답에는 `status`, `prediction`, `model_version`, `latency_ms`, `created_at`, `error`가 들어 있다. 저장된 실패 기록을 읽는 GET 자체는 200이다. 진행 중에는 저장된 `model_version`, `latency_ms`가 아직 없을 수 있다. 기록의 TTL 만료 시점은 생성 후 7일이며 DynamoDB가 백그라운드에서 삭제한다.
+저장된 상태(`RECEIVED`, `SUCCEEDED`, `FAILED`)와 결과를 다시 조회한다. 그 기록을 만든 API 키로만 조회된다. 응답에는 `status`, `prediction`(`ics_url` 포함), `model_version`, `latency_ms`, `created_at`, `error`가 들어 있다. 저장된 실패 기록을 읽는 GET 자체는 200이다. 진행 중에는 저장된 `model_version`, `latency_ms`가 아직 없을 수 있다. 기록의 TTL 만료 시점은 생성 후 7일이며 DynamoDB가 백그라운드에서 삭제한다.
 
 ## 오류 코드
 

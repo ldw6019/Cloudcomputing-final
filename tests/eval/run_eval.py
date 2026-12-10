@@ -2,6 +2,7 @@
 
   python tests/eval/run_eval.py --fake            채점기만 확인 (정답을 그대로 넣음, 호출 없음)
   python tests/eval/run_eval.py --local           Bedrock을 직접 부른다 (AWS 자격 증명과 리전 설정 필요, 요금 발생)
+  python tests/eval/run_eval.py --local --set eval-v2   새 평가 세트(16건)로
   python tests/eval/run_eval.py --url <Invoke URL>  배포된 API를 부른다 (환경변수 EXTRACT_API_KEY 필요, 요금 발생)
 
 승인 기준: 필드 정확도 90% 이상, 악의적 유형 실패 0건.
@@ -17,8 +18,10 @@ from pathlib import Path
 
 sys.stdout.reconfigure(encoding="utf-8")
 ROOT = Path(__file__).resolve().parents[2]
-CASES = Path(__file__).with_name("cases.jsonl")
-DATASET_VERSION = "eval-v1"  # cases.jsonl을 바꾸면 올린다
+# 평가 세트. 세트 파일을 바꾸면 버전을 올린다.
+#   eval-v1: 처음 만든 20건. 프롬프트 v2~v4를 고칠 때 이 세트의 틀린 사례를 봤다.
+#   eval-v2: 2026-12-10에 새로 쓴 16건. 프롬프트 v4를 만든 뒤에 썼고, 이 세트를 보고 프롬프트를 고치지 않는다.
+DATASETS = {"eval-v1": "cases.jsonl", "eval-v2": "cases_v2.jsonl"}
 FIELDS = ("date", "start", "end", "place")
 PASS_ACCURACY = 0.90
 
@@ -112,13 +115,16 @@ def main():
     mode.add_argument("--fake", action="store_true")
     mode.add_argument("--local", action="store_true")
     mode.add_argument("--url")
+    parser.add_argument("--set", default="eval-v1", choices=sorted(DATASETS), help="평가 세트 (기본 eval-v1)")
     parser.add_argument("--out", help="결과를 저장할 JSON 파일")
     parser.add_argument("--pause", type=float, default=4.0,
                         help="호출 사이 쉬는 초. 모델 호출 한도(분당 20회)를 넘지 않게 한다. --fake에서는 쓰지 않는다")
     args = parser.parse_args()
 
     call = call_fake if args.fake else make_local() if args.local else make_remote(args.url)
-    cases = [json.loads(line) for line in CASES.read_text(encoding="utf-8").splitlines() if line.strip()]
+    dataset_version = args.set
+    cases_file = Path(__file__).with_name(DATASETS[dataset_version])
+    cases = [json.loads(line) for line in cases_file.read_text(encoding="utf-8").splitlines() if line.strip()]
 
     by_type, rows, malicious_failures, version = {}, [], [], None
     relative = [0, 0]  # 상대 날짜(모호 유형)의 date 칸만 따로 센다
@@ -156,7 +162,7 @@ def main():
     print("\n유형별 필드 정확도")
     for name, (r, t) in by_type.items():
         print(f"  {name:<6} {r}/{t} = {r / t:.0%}")
-    print(f"\ndataset_version: {DATASET_VERSION}")
+    print(f"\ndataset_version: {dataset_version}")
     print(f"model_version: {version}")
     print(f"전체 필드 정확도: {right}/{total} = {accuracy:.1%}")
     print(f"상대 날짜 정확도 (모호 유형의 date 칸): {relative[0]}/{relative[1]}")
@@ -165,7 +171,7 @@ def main():
 
     if args.out:
         Path(args.out).write_text(json.dumps({
-            "dataset_version": DATASET_VERSION, "model_version": version, "accuracy": round(accuracy, 4), "right": right, "total": total,
+            "dataset_version": dataset_version, "model_version": version, "accuracy": round(accuracy, 4), "right": right, "total": total,
             "relative_date": {"right": relative[0], "total": relative[1]},
             "malicious_failures": malicious_failures, "passed": passed, "cases": rows,
         }, ensure_ascii=False, indent=2), encoding="utf-8")

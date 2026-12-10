@@ -13,6 +13,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 import core
+import ics
 import llm
 from store import DynamoStore
 
@@ -21,6 +22,7 @@ KEEP_DAYS = 7
 
 FUNCTION_VERSION = None  # 요청을 처리한 Lambda 버전 (로그에 남긴다)
 STORE = None  # 처음 요청 때 만든다. 시험에서는 MemoryStore로 바꿔 끼운다.
+FILES = None  # 캘린더 파일(.ics)을 둘 S3. ICS_BUCKET이 없으면(PC 평가 등) 파일을 만들지 않는다.
 call_model = llm.call_model  # 시험에서는 가짜 함수로 바꿔 끼운다.
 
 PAGE_PATH = Path(__file__).parent / "web" / "index.html"
@@ -33,6 +35,31 @@ def get_store():
     if STORE is None:
         STORE = DynamoStore(os.environ["TABLE_NAME"])
     return STORE
+
+
+def get_files():
+    global FILES
+    if FILES is None and os.environ.get("ICS_BUCKET"):
+        FILES = ics.S3Files(os.environ["ICS_BUCKET"])
+    return FILES
+
+
+def save_ics(request_id, events):
+    """일정이 있으면 .ics를 S3에 둔다. 실패해도 추출 결과는 그대로 돌려준다. (key, 저장 여부)"""
+    files = get_files()
+    if not events or files is None:
+        return None, None
+    key = ics.key_for(request_id)
+    try:
+        files.put(key, ics.build(events, request_id))
+        return key, True
+    except Exception:  # noqa: BLE001  S3 오류가 일정 추출을 망치지 않게 한다
+        return None, False
+
+
+def ics_link(key):
+    files = get_files()
+    return files.link(key) if key and files is not None else None
 
 
 def lambda_handler(event, context):
@@ -75,6 +102,7 @@ def extract(event):
     request_id = None
 
     def finish(error_type=None, message=None, events=None, usage=None, dropped=None, stored=False, detail=None):
+        ics_key, ics_saved = (None, None) if error_type or not stored else save_ics(request_id, events)
         latency_ms = int((time.monotonic() - started) * 1000)
         status = "SUCCEEDED" if error_type is None else "FAILED"
         if stored:
@@ -83,13 +111,15 @@ def extract(event):
                 fields["error_type"] = error_type
             else:
                 fields["result"] = json.dumps(events, ensure_ascii=False)
+                if ics_key:
+                    fields["ics_key"] = ics_key
             get_store().finish(request_id, fields)
         http_status = STATUS_BY_ERROR.get(error_type, 502) if error_type else 200
         write_log(request_id, status, version, error_type, latency_ms, usage, dropped, detail,
-                  method="POST", http_status=http_status)
+                  method="POST", http_status=http_status, ics_saved=ics_saved)
         return respond(http_status, {
             "request_id": request_id,
-            "prediction": None if error_type else {"events": events},
+            "prediction": None if error_type else {"events": events, "ics_url": ics_link(ics_key)},
             "model_version": version,
             "latency_ms": latency_ms,
             "error": {"type": error_type, "message": message} if error_type else None,
@@ -182,7 +212,8 @@ def stored_view(request_id, item):
     body = {
         "request_id": request_id,
         "status": item.get("status"),
-        "prediction": {"events": json.loads(item["result"])} if item.get("result") else None,
+        "prediction": {"events": json.loads(item["result"]), "ics_url": ics_link(item.get("ics_key"))}
+        if item.get("result") else None,
         "model_version": item.get("model_version"),
         "latency_ms": item.get("latency_ms"),
         "created_at": item.get("created_at"),
@@ -217,7 +248,7 @@ def read_json(event):
 
 
 def write_log(request_id, status, version, error_type, latency_ms, usage=None, dropped=None, detail=None,
-              *, method, http_status):
+              *, method, http_status, ics_saved=None):
     """요청마다 한 줄. 공지 내용은 남기지 않는다."""
     usage = usage or {}
     dropped = dropped or {}
@@ -236,6 +267,7 @@ def write_log(request_id, status, version, error_type, latency_ms, usage=None, d
         "output_tokens": usage.get("output_tokens"),
         "dropped_events": sum(dropped.values()),  # 결과 검사에서 버린 일정 수
         "dropped_reasons": dropped,  # 이유별 개수: format(형식), evidence·date_range·date_mismatch·weekday·relative(의미)
+        "ics_saved": ics_saved,  # 캘린더 파일을 S3에 저장했는가 (일정이 없거나 저장소가 없으면 null)
     }, ensure_ascii=False))
 
 

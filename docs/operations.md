@@ -14,6 +14,8 @@
 | API Gateway | Lambda 호출 | 이 함수만 |
 | Lambda 실행 역할 | `bedrock:InvokeModel` | 추론 프로필 `global.amazon.nova-2-lite-v1:0` 하나와, 그 프로필을 거친 Nova 2 Lite 모델 호출만(2026-12-09부터. 이전은 `apac.amazon.nova-lite-v1:0`). `global` 프로필은 리전 칸이 빈 모델 ARN으로 오므로 모델 ARN의 리전 자리만 `*`다 |
 | Lambda 실행 역할 | `dynamodb:PutItem`, `GetItem`, `UpdateItem` | `extract_requests` 테이블만 |
+| Lambda 실행 역할 | `s3:PutObject`, `s3:GetObject` | 캘린더 파일 버킷의 `ics/` 아래만. 읽기 권한은 미리 서명된 URL을 만들 때 쓰인다 (2026-12-10부터) |
+| 캘린더 파일 버킷 | 퍼블릭 액세스 전부 차단, 기본 암호화(SSE-S3), HTTPS가 아닌 접근 거절 | 사용자는 Lambda가 만든 1시간짜리 미리 서명된 URL로만 파일을 받는다 |
 | Lambda 실행 역할 | CloudWatch Logs 쓰기 | 11월 25일 배포는 `AWSLambdaBasicExecutionRole`을 사용했다. 로컬 템플릿은 `logs:CreateLogStream`, `logs:PutLogEvents`를 프로젝트 로그 그룹의 스트림으로 제한한다 |
 | 배포 계정에서 발급한 개발자 IAM 사용자 | `AdministratorAccess` | 11월 25일 배포 계정의 운영 기록. 배포 담당자는 스택 리소스의 생성·수정 권한이 필요하고, 조회 담당자는 프로젝트 리소스의 읽기 권한으로 확인할 수 있다 |
 
@@ -42,6 +44,7 @@ IAM 사용자 권한은 배포와 운영 확인에 사용한다. Lambda 실행 �
 | 검사에서 버린 일정 | 로그 `dropped_reasons`의 이유별 합계 | TODO: 실제 호출 로그로 집계 |
 
 ## 데이터와 개인정보
+- S3 캘린더 파일 `ics/{request_id}.ics`: 추출한 일정(제목, 날짜, 시각, 장소, 근거 문장)만 담는다. 7일 뒤 수명 주기 규칙으로 삭제.
 - DynamoDB `extract_requests` (PK `request_id`): `status`, 개인정보를 가린 입력, 결과, `model_version`, `latency_ms`, `error_type`, `created_at`, `expires_at`, `owner`(요청한 API 키의 ID. 키 값이 아니다). 7일 뒤 자동 삭제(TTL).
 - 수집 목적: 일정 추출과 결과 재조회. 계정이나 사용자 식별 정보는 받지 않는다.
 - 모델에 보내기 전과 저장하기 전에 전화번호·메일·링크·긴 번호(7자리 이상, 계좌번호)를 가린다. 가린 글만 모델(Bedrock)에 보낸다. 공지 글은 AWS 밖으로 나가지 않는다. 다만 `global` 추론 프로필을 쓰므로 서울이 아닌 다른 나라의 리전에서 처리될 수 있다(2026-12-09 모델 교체부터. 그 전 `apac` 프로필은 아시아·태평양 안).
@@ -64,6 +67,7 @@ IAM 사용자 권한은 배포와 운영 확인에 사용한다. Lambda 실행 �
 | API Gateway | 호출 1,000건 (오류 요청 포함) | TODO |
 | DynamoDB | 새 요청마다 쓰기 2회, GET·중복 POST는 강한 일관성 읽기. 만료 시점은 생성 후 7일 | TODO |
 | CloudWatch | 로그 1,000줄 × 약 0.3KB, 사용자 정의 지표 3개 | TODO |
+| S3 (캘린더 파일) | 파일 1,000개 × 약 1KB, 7일 보관, PUT 1,000회·GET 수백 회 | 【요금표로 계산】. 저장량이 1MB 안팎이라 사실상 요청 요금만 든다 |
 | 데이터 전송 | 요청·응답이 건당 수 KB | TODO |
 
 모델 비용도 AWS 청구서에 함께 잡힌다. 금액은 배포 후 요금표와 Billing으로 채운다.
@@ -75,7 +79,10 @@ IAM 사용자 권한은 배포와 운영 확인에 사용한다. Lambda 실행 �
 실제 청구: 2026-11-29 예산 화면 기준 11월 누적 US$0.01, 월말 예상 US$0.02 (배포 3회, 호출 10여 건, 평가 20건 2회를 포함. 요금은 하루쯤 늦게 반영된다). 서비스별 금액은 청구서 화면으로 확인해 채운다 (TODO).
 
 ## 자원 정리
-1. `sam delete`로 스택 전체 삭제 (API, Lambda, 테이블, 로그 그룹)
+1. 캘린더 파일 버킷을 비운다: `aws s3 rm s3://<IcsBucketName>/ --recursive` (배포 출력의 `IcsBucketName`). 파일이 남은 버킷은 CloudFormation이 지우지 못해 `sam delete`가 실패한다
+2. `sam delete`로 스택 전체 삭제 (API, Lambda, 테이블, 로그 그룹, 버킷)
+   - 템플릿에서 지울 때 남기는 설정(`Retain`)은 Lambda 버전에만 있다(SAM 기본값). 함수가 지워지면 Lambda가 그 함수의 버전을 모두 같이 지우므로 남지 않는다. 테이블·로그 그룹·버킷은 `DeletionPolicy: Delete`
+   - 아직 실행하지 않았다. 발표 뒤 자원 정리 때 실행하고 결과를 적는다
    - 배포할 때 SAM이 코드 묶음을 올리는 S3 버킷(`aws-sam-cli-managed-default-...`)은 이 스택에 들어 있지 않다. 따로 남는지는 삭제해 본 뒤 확인해서 적는다 (TODO)
-2. 콘솔에서 남은 자원이 없는지 확인
-3. Invoke URL이 응답하지 않는지 확인
+3. 콘솔에서 남은 자원이 없는지 확인
+4. Invoke URL이 응답하지 않는지 확인

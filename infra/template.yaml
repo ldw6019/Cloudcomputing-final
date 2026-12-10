@@ -1,6 +1,6 @@
 AWSTemplateFormatVersion: "2010-09-09"
 Transform: AWS::Serverless-2016-10-31
-Description: 생성형 AI 기반 공지 일정 추출 API (API Gateway + Lambda + Bedrock + DynamoDB)
+Description: 생성형 AI 기반 공지 일정 추출 API (API Gateway + Lambda + Bedrock + DynamoDB + S3)
 
 Parameters:
   DailyQuota:
@@ -81,6 +81,12 @@ Resources:
                   - logs:CreateLogStream
                   - logs:PutLogEvents
                 Resource: !Sub arn:${AWS::Partition}:logs:${AWS::Region}:${AWS::AccountId}:log-group:${ExtractLogGroup}:log-stream:*
+              # 캘린더 파일: 이 버킷의 ics/ 아래만 쓰고 읽는다. 읽기 권한은 미리 서명된 URL을 만들 때 쓰인다
+              - Effect: Allow
+                Action:
+                  - s3:PutObject
+                  - s3:GetObject
+                Resource: !Sub ${IcsBucket.Arn}/ics/*
 
   # 2. AI 실행부
   ExtractFunction:
@@ -96,6 +102,7 @@ Resources:
       Environment:
         Variables:
           TABLE_NAME: !Ref RequestTable
+          ICS_BUCKET: !Ref IcsBucket
           # 모델을 바꿀 때는 이 값과 위 실행 역할의 모델 이름 세 곳을 같이 고친다.
           # 파라미터로 두면 값만 바뀐 배포에서 새 Lambda 버전이 나오지 않아(SAM 버전 계산에 !Ref 값이 안 들어감) 글자로 적는다.
           MODEL_ID: global.amazon.nova-2-lite-v1:0
@@ -138,6 +145,48 @@ Resources:
       TimeToLiveSpecification:
         AttributeName: expires_at
         Enabled: true
+
+  # 3-1. 캘린더 파일(.ics): 비공개 버킷, 7일 뒤 자동 삭제. 내려받기는 1시간짜리 미리 서명된 URL로만 한다.
+  #      스택을 지우기 전에 버킷을 비워야 한다 (aws s3 rm s3://<버킷>/ --recursive). 비어 있지 않은 버킷은 지워지지 않는다.
+  IcsBucket:
+    Type: AWS::S3::Bucket
+    DeletionPolicy: Delete
+    UpdateReplacePolicy: Delete
+    Properties:
+      PublicAccessBlockConfiguration:
+        BlockPublicAcls: true
+        BlockPublicPolicy: true
+        IgnorePublicAcls: true
+        RestrictPublicBuckets: true
+      OwnershipControls:
+        Rules:
+          - ObjectOwnership: BucketOwnerEnforced
+      BucketEncryption:
+        ServerSideEncryptionConfiguration:
+          - ServerSideEncryptionByDefault:
+              SSEAlgorithm: AES256
+      LifecycleConfiguration:
+        Rules:
+          - Id: expire-ics-after-7-days
+            Status: Enabled
+            Prefix: ics/
+            ExpirationInDays: 7
+  IcsBucketPolicy:  # HTTPS가 아닌 접근은 모두 거절한다
+    Type: AWS::S3::BucketPolicy
+    Properties:
+      Bucket: !Ref IcsBucket
+      PolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Effect: Deny
+            Principal: "*"
+            Action: s3:*
+            Resource:
+              - !GetAtt IcsBucket.Arn
+              - !Sub ${IcsBucket.Arn}/*
+            Condition:
+              Bool:
+                aws:SecureTransport: "false"
 
   # 4. 로그: 스택을 지우면 같이 지워지도록 직접 만든다
   ExtractLogGroup:
@@ -186,6 +235,9 @@ Outputs:
     Value: !Ref ApiApiKey
   TableName:
     Value: !Ref RequestTable
+  IcsBucketName:
+    Description: 캘린더 파일 버킷 (sam delete 전에 비운다)
+    Value: !Ref IcsBucket
   FunctionName:
     Value: !Ref ExtractFunction
   FunctionVersionArn:
