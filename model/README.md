@@ -69,3 +69,15 @@
 | 일정을 내지 않음 | a04 | 해를 넘기는 상대 날짜(오늘 2026-12-28, 정답 2027-01-05). 모델이 안 낸 것인지 검사가 버린 것인지는 이 실행에서 확인하지 못했다 |
 
 같은 프롬프트로 두 번 돌린 결과가 다르다(64.2%, 73.1%). 한 번의 숫자로 판단하지 않고, 고친 뒤에는 여러 번 돌려 본다.
+
+## 모델을 바꿔야 할 때
+
+모델을 부르는 코드는 `app/llm.py`의 `call_model` 함수 하나다. 받는 것(프롬프트, 공지 글, 모델 이름, 출력 스키마)과 돌려주는 것(일정 JSON, 토큰 수), 실패를 알리는 방식(`timeout`, `model_error`, `model_format`)만 같으면 나머지 코드와 API 계약은 그대로다. 아래 두 대체안은 지금 코드에 없고, 필요해지면 이 함수만 바꾼다.
+
+| 모델 | 어디서 도는가 | 바꿀 것 |
+|---|---|---|
+| Bedrock Nova 2 Lite (지금, 2026-12-09부터) | AWS 안. Lambda가 Bedrock Converse API 호출 | |
+| Claude API (품질이 기준에 못 미칠 때) | AWS 밖. Lambda가 HTTPS로 호출 | `call_model` 내용, API 키를 둘 Secrets Manager 비밀값과 그 읽기 권한 추가, `bedrock:InvokeModel` 삭제. 공지 글이 AWS 밖으로 나가게 된다 |
+| Ollama (Bedrock을 쓸 수 없을 때) | 사설 EC2에서 Ollama를 실행하고 같은 VPC에 연결한 Lambda가 `/api/chat`을 호출한다 | [연결·권한·승인 절차](../docs/ollama-fallback.md) |
+
+Ollama 안은 EC2가 켜져 있는 동안 요금이 나오고 응답이 느려 Lambda 제한 시간(20초)을 늘려야 할 수 있다. 그래서 마지막 대체안으로 둔다.

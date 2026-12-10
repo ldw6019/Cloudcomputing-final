@@ -5,8 +5,9 @@
 ## 템플릿이 만드는 것
 | 자원 | 설정 |
 |---|---|
-| API Gateway (REST) | 스테이지 `prod`, 모든 요청에 API 키 필요, 사용량 계획(초당 2회, 하루 200회) |
-| Lambda | Python 3.14, 256MB, 20초, 코드 `../app/`. 실행 역할은 테이블 하나와 Bedrock 추론 프로필 하나만 쓸 수 있다 |
+| API Gateway (REST) | 스테이지 `prod`, 사용량 계획(초당 2회, 하루 200회). 화면 `GET /`만 키 없이, 나머지는 API 키 필요 |
+| Lambda | Python 3.14, 256MB, 20초, 코드 `../app/`. 실행 역할은 테이블 하나, Bedrock 추론 프로필 하나, 캘린더 버킷의 `ics/` 아래만 쓸 수 있다 |
+| S3 (캘린더 파일) | 비공개 버킷(퍼블릭 액세스 차단, SSE-S3, HTTPS만), `ics/` 아래 7일 뒤 삭제. `sam delete` 전에 비워야 한다 |
 | DynamoDB | `extract_requests`, 요청당 과금, TTL 속성 `expires_at` |
 | CloudWatch Logs | `/coldstart/<스택 이름>/extract`, 14일 보관. Lambda 역할은 이 로그 그룹의 스트림에만 쓴다 |
 | 로그 지표 필터 3개 | `success_count`, `error_count`, `latency_ms` (네임스페이스 `ColdstartExtract`) |
@@ -22,7 +23,7 @@
 3. `sam deploy` (기본값은 `samconfig.toml`: 스택 `coldstart-extract`, 리전 `ap-northeast-2`)
 4. 출력의 `ApiUrl`로 호출해 본다 (API 키 값은 콘솔 API Gateway의 "API 키"에서 본다)
 
-배포 전에 콘솔의 Bedrock 플레이그라운드에서 Amazon Nova Lite를 한 번 불러, 계정에서 모델을 쓸 수 있는지 확인한다.
+배포 전에 계정에서 모델을 쓸 수 있는지 한 번 불러 본다: `aws bedrock-runtime converse --region ap-northeast-2 --model-id global.amazon.nova-2-lite-v1:0 --messages 'role=user,content=[{text=hello}]'`
 
 배포 출력의 `LogGroupName`으로 로그를 찾고, `FunctionVersionArn` 끝 번호를 로그의 `function_version`과 대조한다. 모델 실패·시간 초과 응답은 로컬 모의 시험으로 재현할 수 있다.
 
