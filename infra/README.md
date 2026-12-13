@@ -39,11 +39,19 @@
 | 2026-11-25 15:51 | `6b8cecc` (`extract-v3`) | 3 | `extract-v3:e51d2b82bc89:apac.amazon.nova-lite-v1:0` | 아직 돌리지 않음 (`eval-v1`) |
 | 2026-11-29 저녁 | 커밋 전 작업본 (`extract-v4`) | 4 | `extract-v4:e15f8df119dd:apac.amazon.nova-lite-v1:0` | 돌리지 않음. 실제 호출 1건이 502(`ModelErrorException`) |
 | 2026-11-29 저녁 | 커밋 전 작업본 (`extract-v3`으로 되돌림) | 5 (2026-11-30 로그의 `function_version`으로 확인) | `extract-v3:e51d2b82bc89:apac.amazon.nova-lite-v1:0` | 돌리지 않음. 실제 호출 1건 정상(200, 3,880ms) |
+| 2026-12-09 19:33 | `64bd6ac` (PR #1 머지본) | 6 | `extract-v3:e51d2b82bc89:apac.amazon.nova-lite-v1:0` | 돌리지 않음. 머지 코드 배포 확인 |
+| 2026-12-09 20:01 | 모델 교체 작업 중 배포 | 7 | 환경변수 `MODEL_ID`는 아직 Nova Lite | 돌리지 않음. 모델 ID를 템플릿 파라미터로만 바꾸면 새 버전이 안 나오는 문제를 확인함 |
+| 2026-12-09 20:04 | `2206eec` 작업본 | 8 | `extract-v4:e15f8df119dd:global.amazon.nova-2-lite-v1:0` | `eval-v1` 두 번 100% |
+| 2026-12-09 20:54 | `1955f78` 작업본 (사용자 화면) | 9 | `extract-v4:e15f8df119dd:global.amazon.nova-2-lite-v1:0` | 프롬프트·모델 같음 |
+| 2026-12-10 22:41 | `be667f2` (S3 캘린더 파일) | 10 | `extract-v4:e15f8df119dd:global.amazon.nova-2-lite-v1:0` | 프롬프트·모델 같음. `eval-v2`는 2026-12-11 PC에서 두 번 95.1% |
+| 2026-12-10 23:11 | `b326d4b` (날짜 없는 공지 검사) | 11 | `extract-v4:e15f8df119dd:global.amazon.nova-2-lite-v1:0` | 프롬프트·모델 같음 |
+| 2026-12-10 23:17 | `632b481` (요청 목록) | 12 | `extract-v4:e15f8df119dd:global.amazon.nova-2-lite-v1:0` | 프롬프트·모델 같음 |
+| 2026-12-11 14:18 | `4d0642e` (이우빈 PC에서 배포, 다른 환경 재현) | 13 (지금 `live`) | `extract-v4:e15f8df119dd:global.amazon.nova-2-lite-v1:0` | 프롬프트·모델 같음 |
 
 | 항목 | 값 |
 |---|---|
 | 리전 | `ap-northeast-2` |
 | Invoke URL | `https://1sfq6u79nf.execute-api.ap-northeast-2.amazonaws.com/prod` (스택을 지웠다 다시 만들면 바뀐다. API 키가 있어야 호출된다) |
-| 실행 역할 ARN | TODO: 배포 후 (계정 ID는 가린다) |
+| 실행 역할 ARN | `arn:aws:iam::<계정 ID>:role/coldstart-extract-ExtractExecutionRole-ikUHFOynu0kD` |
 
 콘솔에서 각 리소스를 확인하는 순서는 [12~13주차 실습 안내](../docs/week12-13-aws.md), 삭제 순서는 [운영 문서](../docs/operations.md)에 있다.
